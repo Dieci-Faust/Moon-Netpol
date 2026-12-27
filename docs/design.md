@@ -46,12 +46,12 @@
 | 参考 | 考察结果 | 本轮取舍 |
 |---|---|---|
 | [Cyclonus v0.5.6](https://github.com/mattfenwick/cyclonus/tree/v0.5.6)，MIT | 将预期矩阵、策略分析和集群探测分开 | 用独立手写预期，不接探测器 |
-| [netpol-analyzer v1.4.4](https://github.com/np-guard/netpol-analyzer/tree/v1.4.4)，Apache-2.0 | Go 库与 CLI 支持离线清单、单次查询和解释 | 参考逐端解释，保留未来离线对照选项，不引入 Go 运行时 |
+| [netpol-analyzer v1.4.4](https://github.com/np-guard/netpol-analyzer/tree/v1.4.4)，Apache-2.0 | Go 库与 CLI 支持离线清单、单次查询和解释 | 仅供[独立离线对照](comparison.md)，正式模块无需 Go |
 | [Moon-Fwcheck v0.3.0](https://github.com/Dieci-Faust/Moon-Fwcheck/blob/v0.3.0/pkg.generated.mbti)，Apache-2.0 | 附件 probe 通过注册表根包验证双栈、端口集合和协议 | 业务只需 Protocol 和 PortRange，无上游接口变更需求 |
 | [moonbit-community/yaml 0.0.10](https://github.com/moonbit-community/yaml.mbt)，MIT | Wasm 和 JS 均正确读取 7 份文档和嵌套选择器，能检测重复键 | 用 Mooncakes 正式包。保留字段路径，限制歧义标量 |
 | [bobzhang/yaml 0.1.3](https://github.com/bobzhang/yaml)，Apache-2.0 | 对附件第 5 份文档，实测把 matchLabels 放到 podSelector 的同级 | 排除该版本，固定嵌套选择器回归 |
 
-前两项为资料审查，未执行外部工具。维护成本集中在 Kubernetes 输入归一化、清单完整性和对照样例。独立库让 MoonBit 消费者直接使用结构化对象，无须 Kubernetes 客户端、iptables 翻译或另一个配套仓。
+M1 首轮仅审查前两项的资料。M1.2 在固定版本的 netpol-analyzer 上核对 72 项最终许可。维护成本集中在 Kubernetes 输入归一化、清单完整性和对照样例。独立库让 MoonBit 消费者直接使用结构化对象，无须 Kubernetes 客户端、iptables 翻译或另一个配套仓。
 
 ## 分层与不变量
 

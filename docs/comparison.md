@@ -19,9 +19,13 @@
 
 只认两个程序成功返回且可明确识别的裁决。执行错误、缺失对象和无法解析的输出不能计作拒绝。工具的布尔结果不能验证 Moon-Netpol 的规则位置、未命中原因及错误分类。缺少完整性声明、标签未知、非法输入、未支持语义不纳入 72 项，单独用 MoonBit 测试。
 
+## 实测结果
+
+2026-12-27 在 [Ubuntu 工作流](https://github.com/Dieci-Faust/Moon-Netpol/actions/runs/52069383779)使用提交 `f3377fc`、MoonBit JS release、Go 1.26.12 及 netpol-analyzer v1.4.4。两个程序与手写预期逐项一致，47 项允许、25 项拒绝。共同子集内差异 0 项，执行失败或不可比 0 项。未运行 Cyclonus 或集群探测。
+
 ## 从源码复现
 
-在仓库根目录使用 MoonBit 和 Node.js。前两条命令仅核对本项目与手写预期。安装参考 CLI 和后续对照另需 Go 1.23 或更高版本。以下命令适用于 Bash。
+在 [GitHub 仓库](https://github.com/Dieci-Faust/Moon-Netpol)根目录使用 MoonBit 和 Node.js。对照脚本仅随源码仓库提供，Mooncakes 包不包含 `.github/`。前两条命令仅核对本项目与手写预期。安装参考 CLI 和后续对照另需 Go 1.23 或更高版本。以下命令适用于 Bash。
 
 ```sh
 moon build cmd/netpol --target js --release --deny-warn

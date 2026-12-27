@@ -2,7 +2,18 @@
 
 用 MoonBit 离线判断同一命名空间内两个普通 Pod 能否按 NetworkPolicy 发起 TCP 连接。可单次或批量查询，输出源出站、目的入站各自的隔离状态、选中策略、命中规则与未命中原因。无需连接集群。
 
-## 运行示例
+## 从 Mooncakes 安装库
+
+在已有的 [MoonBit](https://www.moonbitlang.com/download/) 模块根目录执行以下命令。只需直接依赖 [Moon-Netpol](https://mooncakes.io/docs/Dieci-Faust/moon_netpol)，Moon-Fwcheck 由注册表自动解析。
+
+```sh
+moon add Dieci-Faust/moon_netpol@0.1.0
+moon tree --json
+```
+
+从空目录开始可先执行 `moon new netpol_demo --user scratch` 和 `cd netpol_demo`，再添加依赖。将[库示例](#库与交接)的两段代码分别写入 `cmd/main/moon.pkg` 和 `cmd/main/main.mbt`，执行 `moon run cmd/main --target wasm`。
+
+## 从源码运行 CLI
 
 需要 [MoonBit](https://www.moonbitlang.com/download/)。JS 后端另需 Node.js。首次获取 Mooncakes 依赖需要网络或本机已有缓存。
 
@@ -56,7 +67,7 @@ moon install ./cmd/netpol --bin ./_build/bin
 ./_build/bin/netpol fixtures/policies.yaml --complete web api 443
 ```
 
-Wasm 和 JS 运行示例不需要原生 C 工具链。依赖已就绪后可用 `moon run cmd/netpol --frozen --target wasm -- fixtures/policies.yaml --complete` 离线运行。Moon-Netpol 尚未发布到 Mooncakes，无需获取 Moon-Fwcheck 源码。
+Wasm 和 JS 运行示例不需要原生 C 工具链。依赖已就绪后可用 `moon run cmd/netpol --frozen --target wasm -- fixtures/policies.yaml --complete` 离线运行。
 
 ## 输入约定
 
@@ -127,7 +138,7 @@ fn main {
 
 参考 [单次调用](policy_test.mbt)、[批量调用](batch_test.mbt) 和 [文件测试](manifest/manifest_test.mbt)。运行 `moon bench . --target js --release` 或 `moon bench . --target wasm --release` 可在本机对比 64 次单查与一次批量查询。
 
-[架构、规范与手写矩阵](docs/design.md) · [路线图](ROADMAP.md) · [开发日志](docs/development-log.md) · [接手说明](agent.md) · [三平台 CI](.github/workflows/ci.yml)
+[架构、规范与手写矩阵](docs/design.md) · [外部离线对照](docs/comparison.md) · [路线图](ROADMAP.md) · [开发日志](docs/development-log.md) · [接手说明](agent.md) · [三平台 CI](https://github.com/Dieci-Faust/Moon-Netpol/actions/workflows/ci.yml)
 
 ## 许可证
 
