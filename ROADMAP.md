@@ -1,6 +1,6 @@
 # Moon-Netpol 路线图
 
-[现有项目与规范审查、可行性和验收表](docs/design.md) 是分阶段的依据。每一阶段先手写预期，再实现和比对，提交前独立审核。M2 及后续阶段待决定。
+[现有项目与规范审查、可行性和验收表](docs/design.md) 是分阶段的依据。每一阶段先手写预期，再实现和比对，提交前独立审核。M1.2 已完成，[Mooncakes 0.1.0](https://mooncakes.io/docs/Dieci-Faust/moon_netpol) 已发布并通过[注册表安装复验](docs/development-log.md)。M2 及后续阶段待决定。
 
 | 阶段 | 范围 | 验收条件 |
 |---|---|---|

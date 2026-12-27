@@ -1,5 +1,17 @@
 # 开发日志
 
+## 2026-12-27 · M1.2 完成 · Mooncakes 0.1.0
+
+从[发布提交 51e5b57](https://github.com/Dieci-Faust/Moon-Netpol/commit/51e5b579568016f571adb58e6877a1ec5fab4aac)导出干净副本，复测三个后端并逐文件核对打包内容。[Windows、Linux、macOS CI](https://github.com/Dieci-Faust/Moon-Netpol/actions/runs/52069796108)全通过。按授权执行 `moon publish`，服务器返回 200 OK。[Mooncakes 模块](https://mooncakes.io/docs/Dieci-Faust/moon_netpol)的索引版本为 0.1.0，中文简介、MIT 许可和 SHA-256 均与发布包一致。
+
+```text
+6dcf94c41d883c965ecddcabc409d787742082171b762aaa789381373817f872
+```
+
+- 在没有 moon.work 的新模块执行 `moon add Dieci-Faust/moon_netpol@0.1.0`，仅直接依赖本模块。依赖树中 Moon-Netpol 与三项传递依赖均来自 registry，下载的 33 个文件逐个与发布包一致。
+- 从下载包的 README 提取示例，Wasm、JS、Windows Native 均输出 true、false、0。三个后端各通过 3 项消费者测试，覆盖结构化与 YAML、单查与批量、只读证据及三类错误。Windows 上 `moon new` 未能创建模板 README 符号链接，不影响生成代码与运行。
+- Playgrounds 最小消费者的临时副本使用注册表依赖，测试套件在 Wasm、JS 各 10/10，其中 2 项分别调用 Moon-Netpol 单查和批量接口。仅在测试包中引入，未改动 Playgrounds 正式入口或 Moon-Fwcheck 仓库。没有创建 GitHub Release。
+
 ## 2026-12-27 · M1.2 C · Mooncakes 0.1.0 发布前验收
 
 保留单命名空间与显式方向，使用中文简介和 MIT 许可证。以当前暂存文件导出干净目录，确认三项依赖均来自注册表。Windows x64，moon 0.1.20261126、moonc v1.0.0-rc1+3c0520448、Node.js v26.13.0、MSVC 14.44。Wasm、JS、Native 各通过严格检查、release 构建、37/37 测试、三项矩阵、单查及未声明完整性时退出 4 的验证。原生 CLI 安装并查询成功。
