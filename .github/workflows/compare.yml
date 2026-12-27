@@ -1,0 +1,38 @@
+name: Offline NetworkPolicy comparison
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/compare.yml'
+      - '.github/scripts/compare.mjs'
+      - 'fixtures/policies.yaml'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MOONBIT_INSTALL_VERSION: "1.0.0-rc1+3c0520448"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install MoonBit
+        run: |
+          curl -fsSL --retry 3 https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+      - name: Build the reference CLI outside the MoonBit module
+        working-directory: ${{ runner.temp }}
+        run: |
+          go version
+          GOBIN="$RUNNER_TEMP" go install github.com/np-guard/netpol-analyzer/cmd/netpolicy@v1.4.4
+          go version -m "$RUNNER_TEMP/netpolicy" | grep -F 'github.com/np-guard/netpol-analyzer'
+      - name: Check the common subset on synthetic manifests
+        run: |
+          moon update
+          moon build cmd/netpol --target js --release --deny-warn
+          node .github/scripts/compare.mjs "$RUNNER_TEMP/netpolicy"

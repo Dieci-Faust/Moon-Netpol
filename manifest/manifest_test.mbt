@@ -184,6 +184,28 @@ test "outbound grants select the destination and the TCP destination port" {
 }
 
 ///|
+test "opposite directions can deny different ports on the same pair" {
+  let text = fixture().replace(
+    old="egress: []",
+    new="egress: [{to: [{podSelector: {matchLabels: {role: api}}}], ports: [{protocol: TCP, port: 80}]}]",
+  )
+  let snapshot = @manifest.parse(text, complete=true)
+  let results = @policy.evaluate_many(snapshot, [
+    { source: "batch", destination: "api", port: 443, },
+    { source: "batch", destination: "api", port: 80, },
+    { source: "batch", destination: "web", port: 80, },
+  ])
+  assert_eq(results.map(d => d.allowed()), [false, false, false])
+  assert_eq(results.map(d => d.egress.allowed()), [false, true, false])
+  assert_eq(results.map(d => d.ingress.allowed()), [true, false, true])
+  assert_eq(results[0].egress.selected[0].missed_rules, [PortMismatch(0)])
+  assert_eq(results[0].ingress.selected[1].matched_rules, [0])
+  assert_eq(results[1].egress.selected[0].matched_rules, [0])
+  assert_eq(results[1].ingress.selected[1].missed_rules, [PortMismatch(0)])
+  assert_eq(results[2].egress.selected[0].missed_rules, [PeerMismatch(0)])
+}
+
+///|
 test "unsupported policy conditions are never silently dropped" {
   let text = fixture()
   for
