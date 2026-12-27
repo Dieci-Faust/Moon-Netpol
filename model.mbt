@@ -1,5 +1,7 @@
 ///|
-/// Each diagnostic carries the offending input location and a reason.
+/// Each case carries (input location, reason). Invalid means malformed input,
+/// Unsupported means unmodeled semantics, and Incomplete means missing facts.
+/// None of these is a policy verdict.
 #derive(Debug)
 pub(all) suberror Problem {
   Invalid(String, String)
@@ -8,7 +10,8 @@ pub(all) suberror Problem {
 }
 
 ///|
-/// One namespace, with completeness explicitly attested by the caller.
+/// One namespace. Set complete only when all relevant Pods and every policy
+/// in that namespace have been supplied. Evaluation checks this before queries.
 pub(all) struct Snapshot {
   namespace_name : String
   complete : Bool
@@ -17,6 +20,8 @@ pub(all) struct Snapshot {
 }
 
 ///|
+/// None means labels are unknown. Some(Map([])) means a known empty set.
+/// The manifest parser uses the metadata path as location.
 pub(all) struct Pod {
   name : String
   labels : Map[String, String]?
@@ -26,6 +31,7 @@ pub(all) struct Pod {
 ///|
 /// None means the direction is absent from policyTypes.
 /// Some([]) selects and isolates, but contributes no grants.
+/// Location identifies the policy spec. An empty selector matches every Pod.
 pub(all) struct Policy {
   name : String
   location : String
@@ -35,13 +41,16 @@ pub(all) struct Policy {
 }
 
 ///|
-/// An empty list within a rule imposes no restriction.
+/// Both the peer and port conditions must match this rule. Alternatives
+/// within a list are combined by OR. An empty list imposes no restriction.
 pub(all) struct Rule {
   peers : Array[Map[String, String]]
   ports : Array[Port]
 }
 
 ///|
+/// A validated TCP constraint. Construct with Port::new(Tcp, Some(443))
+/// or Port::new(Tcp, None). Type inference resolves Tcp from Moon-Fwcheck.
 pub struct Port {
   protocol : @fw.Protocol
   range : @fw.PortRange
@@ -87,7 +96,8 @@ pub(all) enum RuleMiss {
 }
 
 ///|
-/// One entry per selecting policy. An empty direction has neither hits nor misses.
+/// One entry per selecting policy. Each rule index (zero-based) occurs exactly
+/// once, in matched_rules or missed_rules. An empty direction has neither.
 #derive(Eq, Debug)
 pub struct Evidence {
   policy : String
@@ -97,27 +107,32 @@ pub struct Evidence {
 }
 
 ///|
+/// True even if every rule missed.
 pub fn Evidence::has_rules(self : Evidence) -> Bool {
   !self.matched_rules.is_empty() || !self.missed_rules.is_empty()
 }
 
 ///|
+/// All selecting policies for one direction in input order, including misses.
 #derive(Eq, Debug)
 pub struct Side {
   selected : ReadOnlyArray[Evidence]
 }
 
 ///|
+/// Any selecting policy isolates the subject in this direction.
 pub fn Side::isolated(self : Side) -> Bool {
   !self.selected.is_empty()
 }
 
 ///|
+/// An isolated side requires at least one matching rule across all policies.
 pub fn Side::allowed(self : Side) -> Bool {
   !self.isolated() || self.selected.any(e => !e.matched_rules.is_empty())
 }
 
 ///|
+/// Evidence for source egress and destination ingress, even when either denies.
 #derive(Eq, Debug)
 pub struct Decision {
   egress : Side
@@ -125,6 +140,7 @@ pub struct Decision {
 }
 
 ///|
+/// Both directions must allow the connection attempt.
 pub fn Decision::allowed(self : Decision) -> Bool {
   self.egress.allowed() && self.ingress.allowed()
 }

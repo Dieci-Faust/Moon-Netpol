@@ -24,9 +24,8 @@ pub fn subdomain(s : StringView) -> Bool {
 ///|
 /// Only the value may be empty. The optional key prefix is a DNS subdomain.
 pub fn label_key(s : String) -> Bool {
-  match s.split_once("/") {
-    Some((prefix, key)) =>
-      subdomain(prefix) && !key.is_empty() && label_value(key)
+  match s.find_code_unit('/') {
+    Some(i) => subdomain(s[:i]) && i + 1 < s.length() && label_value(s[i + 1:])
     None => !s.is_empty() && label_value(s)
   }
 }

@@ -72,17 +72,56 @@ Wasm 和 JS 运行示例不需要原生 C 工具链。依赖已就绪后可用 `
 
 根包 `Dieci-Faust/moon_netpol` 的 [evaluate](pkg.generated.mbti) 接收结构化快照，返回带两侧证据的 Decision，失败时抛出带位置和原因的 Problem。[manifest.parse](manifest/pkg.generated.mbti) 可将 YAML 转为快照。两个入口共用名称、标签键和值的校验规则。空查询名或非法名称返回 INVALID，格式合法却找不到的 Pod 返回 INCOMPLETE。
 
-同一快照有多条查询时使用 `evaluate_many`，按输入顺序返回只读结果。下面的代码放在可抛出 `@netpol.Problem` 的函数中，假定根包别名为 `@netpol`，`snapshot` 已包含示例清单。
+在消费者模块中，使用以下 `moon.pkg` 和 `main.mbt`。本例仅用两个 Pod 和一条策略的必要字段演示离线分析，不可直接部署。命令入口运行后依次输出 `true`、`false` 和 `0`，最后一项是命中规则的下标。
 
 ```moonbit
-let queries : Array[@netpol.Query] = [
-  { source: "web", destination: "api", port: 443 },
-  { source: "batch", destination: "api", port: 443 },
-]
-let results = @netpol.evaluate_many(snapshot, queries)
-println(results[0].allowed()) // true
-println(results[1].egress.allowed()) // false
+import {
+  "Dieci-Faust/moon_netpol" @netpol,
+  "Dieci-Faust/moon_netpol/manifest",
+}
+
+pkgtype(kind: "executable")
 ```
+
+```moonbit
+fn run() -> Unit raise @netpol.Problem {
+  let text =
+    #|apiVersion: v1
+    #|kind: Pod
+    #|metadata: {name: web, namespace: demo, labels: {role: web}}
+    #|---
+    #|apiVersion: v1
+    #|kind: Pod
+    #|metadata: {name: api, namespace: demo, labels: {role: api}}
+    #|---
+    #|apiVersion: networking.k8s.io/v1
+    #|kind: NetworkPolicy
+    #|metadata: {name: https, namespace: demo}
+    #|spec:
+    #|  podSelector: {matchLabels: {role: api}}
+    #|  policyTypes: [Ingress]
+    #|  ingress:
+    #|  - ports: [{port: 443}]
+  let snapshot = @manifest.parse(text, complete=true)
+  let results = @netpol.evaluate_many(snapshot, [
+    { source: "web", destination: "api", port: 443 },
+    { source: "web", destination: "api", port: 80 },
+  ])
+  println(results[0].allowed())
+  println(results[1].allowed())
+  println(results[0].ingress.selected[0].matched_rules[0])
+}
+
+fn main {
+  run() catch {
+    Invalid(path, reason) => println("INVALID \{path} \{reason}")
+    Unsupported(path, reason) => println("UNSUPPORTED \{path} \{reason}")
+    Incomplete(path, reason) => println("INCOMPLETE \{path} \{reason}")
+  }
+}
+```
+
+只查一项可用 `@netpol.evaluate(snapshot, "web", "api", 443)`。自行构造快照时，`@netpol.Port::new(Tcp, Some(443))` 可推断协议类型，无需额外导入 Moon-Fwcheck。Pod 的 `labels` 用 `None` 表示未知，用 `Some(Map([]))` 表示已知为空。清单中的 Pod 位置指向 metadata，策略位置指向 spec。
 
 每批只校验一次快照，同一 Pod 的同方向策略选择也只做一次。任一查询出错时整批失败，`queries[1].destination` 指第二项的目的端。空批次仍检查快照完整性。不同调用之间不共享缓存。M1.1 将 `Side.selected` 和 `Evidence.matched_rules` 改为只读数组，新增的 `missed_rules` 同样只读。需要修改展示顺序时，可用 `.iter().to_array()` 取得副本。
 

@@ -43,6 +43,15 @@ fn Policy::name_path(self : Policy) -> String {
 }
 
 ///|
+/// Snapshot::index only builds fresh maps that are discarded on error. Detect
+/// duplicates by size to avoid hashing each name twice (contains + set).
+fn[T] insert_unique(map : Map[String, T], key : String, value : T) -> Bool {
+  let size = map.length()
+  map[key] = value
+  map.length() > size
+}
+
+///|
 /// Structured callers may bypass YAML or edit an already parsed snapshot.
 /// Validate even unselected policies: an invalid selector must not remove isolation.
 fn Snapshot::index(self : Snapshot) -> Map[String, Pod] raise Problem {
@@ -56,7 +65,7 @@ fn Snapshot::index(self : Snapshot) -> Map[String, Pod] raise Problem {
   }
   let pods = Map([], capacity=self.pods.length())
   for pod in self.pods {
-    if !@syntax.subdomain(pod.name) || pods.contains(pod.name) {
+    if !@syntax.subdomain(pod.name) || !insert_unique(pods, pod.name, pod) {
       raise Invalid(
         "\{pod.location}.name",
         "invalid or duplicate Pod name '\{pod.name}'",
@@ -65,17 +74,16 @@ fn Snapshot::index(self : Snapshot) -> Map[String, Pod] raise Problem {
     if pod.labels is Some(labels) {
       check_labels(labels, () => "\{pod.location}.labels")
     }
-    pods[pod.name] = pod
   }
   let names = Map([], capacity=self.policies.length())
   for policy in self.policies {
-    if !@syntax.subdomain(policy.name) || names.contains(policy.name) {
+    if !@syntax.subdomain(policy.name) ||
+      !insert_unique(names, policy.name, true) {
       raise Invalid(
         policy.name_path(),
         "invalid or duplicate policy name '\{policy.name}'",
       )
     }
-    names[policy.name] = true
     if policy.ingress is None && policy.egress is None {
       raise Unsupported(policy.location, "explicit policyTypes required")
     }

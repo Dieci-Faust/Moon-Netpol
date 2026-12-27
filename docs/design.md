@@ -33,6 +33,12 @@
 - 文件开头的单个 UTF-8 BOM 及 CRLF 不改变矩阵或文档号。原始非法控制字符不得截断清单；转义后进入诊断的换行和控制字符必须显示为单行可读文本。
 - 完整快照中的空命名空间是非法值。显式值错误指向具体字段，解析后再改名或重名也应指向原文档中的 metadata.name。未声明完整、缺少命名空间和命名空间值非法要区分。
 
+## M1.2 公开接口与校验预期
+
+- 先校验整个快照，再校验查询。重复的 Pod 或策略即使还包含非法标签，也先报告第二次出现的名称位置。单查、批量和空批次结果一致。删除重复项后可再次使用原快照。
+- 标签键的 DNS 前缀和名称之间只允许一个斜杠。前缀上限 253，名称上限 63，两部分均不可为空。无前缀时直接校验名称。非 ASCII 字符不能因为拆分方式改变而通过。
+- 独立消费者只直接依赖本模块，可构造 TCP 端口、解析清单、读取双侧证据，并从 Problem 取得位置和原因。保留 M1.1 的公开签名。
+
 ## 依据与可行性
 
 采用 Kubernetes v1.34.0 的 [networking.k8s.io/v1 类型定义](https://github.com/kubernetes/api/blob/v0.34.0/networking/v1/types.go#L45-L220) 与 [官方概念文档](https://kubernetes.io/docs/concepts/services-networking/network-policies/#the-two-sorts-of-pod-isolation)。核对 [校验规则](https://github.com/kubernetes/kubernetes/blob/v1.34.0/pkg/apis/networking/validation/validation.go) 和 [默认值](https://github.com/kubernetes/kubernetes/blob/v1.34.0/pkg/apis/networking/v1/defaults.go)。首轮要求显式方向，省略端口协议按 TCP。空的方向列表不允许任何连接；有一条空规则则允许所有对端和端口。空 peer 对象无效，空 podSelector 匹配本命名空间的所有 Pod。

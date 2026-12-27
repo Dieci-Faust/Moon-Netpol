@@ -85,3 +85,71 @@ test "empty values and qualified names retain exact equality" {
   data.pods[0] = { ..data.pods[0], labels: Some({}), }
   assert_false(@moon_netpol.evaluate(data, "web", "api", 443).allowed())
 }
+
+///|
+test "duplicate names take precedence over labels and query errors" {
+  let data = example()
+  let invalid_query : @moon_netpol.Query = {
+    source: "web",
+    destination: "api",
+    port: 0,
+  }
+  let check_duplicate = (expected : String) => {
+    let single = @test.expect_error(() => {
+      @moon_netpol.evaluate(data, "web", "api", 0)
+    })
+    assert_true(single is Invalid(path, _) && path == expected)
+    for queries in [[invalid_query], []] {
+      let batch = @test.expect_error(() => {
+        @moon_netpol.evaluate_many(data, queries)
+      })
+      assert_true(batch is Invalid(path, _) && path == expected)
+    }
+  }
+  data.pods.push({ ..data.pods[0], location: "last", labels: Some({ "": "" }), })
+  check_duplicate("last.name")
+  ignore(data.pods.pop())
+  data.policies.push({
+    ..data.policies[0],
+    location: "doc[9].spec",
+    selector: { "": "" },
+  })
+  check_duplicate("doc[9].metadata.name")
+  ignore(data.policies.pop())
+  assert_true(@moon_netpol.evaluate(data, "web", "api", 443).allowed())
+}
+
+///|
+test "label key components have separate length and character limits" {
+  let data = example()
+  let name = "a".repeat(63)
+  let dns = "\{name}.\{name}.\{name}." + "a".repeat(61)
+  let set_key = (key : String) => {
+    let labels : Map[String, String] = Map([])
+    labels[key] = ""
+    data.pods[1] = { ..data.pods[1], labels: Some(labels), }
+  }
+  for valid in [name, "\{dns}/\{name}"] {
+    set_key(valid)
+    assert_true(@moon_netpol.evaluate(data, "web", "api", 443).allowed())
+  }
+  for
+    key in [
+      "",
+      "/",
+      "/x",
+      "x/",
+      "x/y/z",
+      "x/😀",
+      "😀/x",
+      name + "a",
+      "\{dns}a/x",
+      "x/\{name}a",
+    ] {
+    set_key(key)
+    let err = @test.expect_error(() => {
+      @moon_netpol.evaluate(data, "web", "api", 443)
+    })
+    assert_true(err is Invalid(path, _) && path == "batch.labels.\{key}")
+  }
+}
