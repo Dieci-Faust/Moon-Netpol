@@ -1,0 +1,73 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "Dieci-Faust/moon_netpol"
+
+import {
+  "Dieci-Faust/moon_fwcheck",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn evaluate(Snapshot, String, String, Int32) -> Decision raise Problem
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror Problem {
+  Invalid(String, String)
+  Unsupported(String, String)
+  Incomplete(String, String)
+}
+
+// Types and methods
+pub struct Decision {
+  egress : Side
+  ingress : Side
+}
+pub fn Decision::allowed(Self) -> Bool
+
+pub struct Evidence {
+  policy : String
+  location : String
+  matched_rules : Array[Int32]
+}
+
+pub(all) struct Pod {
+  name : String
+  labels : Map[String, String]?
+  location : String
+}
+
+pub(all) struct Policy {
+  name : String
+  location : String
+  selector : Map[String, String]
+  ingress : Array[Rule]?
+  egress : Array[Rule]?
+}
+
+pub struct Port {
+  protocol : @moon_fwcheck.Protocol
+  range : @moon_fwcheck.PortRange
+}
+pub fn Port::new(@moon_fwcheck.Protocol, Int32?, location? : String) -> Self raise Problem
+
+pub(all) struct Rule {
+  peers : Array[Map[String, String]]
+  ports : Array[Port]
+}
+
+pub struct Side {
+  selected : Array[Evidence]
+}
+pub fn Side::allowed(Self) -> Bool
+pub fn Side::isolated(Self) -> Bool
+
+pub(all) struct Snapshot {
+  namespace_name : String
+  complete : Bool
+  pods : Array[Pod]
+  policies : Array[Policy]
+}
+
+// Type aliases
+
+// Traits

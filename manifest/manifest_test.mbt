@@ -1,0 +1,221 @@
+///|
+fn fixture() -> String raise {
+  @fs.read_file_to_string("fixtures/policies.yaml").replace_all(
+    old="\r\n",
+    new="\n",
+  )
+}
+
+///|
+fn parse_error(text : String) -> @policy.Problem raise {
+  @test.expect_error(() => @manifest.parse(text, complete=true))
+}
+
+///|
+test "actual seven-document YAML, not a second copy of the model" {
+  let snapshot = @manifest.parse(fixture(), complete=true)
+  assert_eq(snapshot.namespace_name, "demo")
+  assert_eq(snapshot.pods.length(), 3)
+  assert_eq(snapshot.policies.length(), 3)
+  let web = @policy.evaluate(snapshot, "web", "api", 443)
+  assert_true(web.allowed())
+  assert_false(web.egress.isolated())
+  assert_eq(web.ingress.selected[0].location, "doc[5].spec")
+  assert_eq(web.ingress.selected[0].matched_rules, [0])
+  assert_eq(web.ingress.selected[1].matched_rules, [])
+  let http = @policy.evaluate(snapshot, "web", "api", 80)
+  assert_false(http.allowed())
+  assert_false(http.ingress.allowed())
+  assert_true(http.egress.allowed())
+  let batch = @policy.evaluate(snapshot, "batch", "api", 443)
+  assert_false(batch.allowed())
+  assert_false(batch.egress.allowed())
+  assert_eq(batch.egress.selected[0].location, "doc[7].spec")
+  assert_eq(batch.ingress.selected[0].matched_rules, [])
+  assert_eq(batch.ingress.selected[1].matched_rules, [0])
+  assert_true(batch.ingress.allowed())
+}
+
+///|
+test "remove the egress isolation or reorder the two grants in the file" {
+  let docs = fixture().split("---\n").map(v => v.to_owned()).to_array()
+  let last = docs.pop().unwrap()
+  let less = @manifest.parse(docs.join("---\n"), complete=true)
+  assert_true(@policy.evaluate(less, "batch", "api", 443).allowed())
+  docs.swap(4, 5)
+  docs.push(last)
+  let swapped = @manifest.parse(docs.join("---\n"), complete=true)
+  let web = @policy.evaluate(swapped, "web", "api", 443)
+  assert_true(web.allowed())
+  assert_eq(web.ingress.selected[1].policy, "allow-web-to-api")
+  assert_eq(web.ingress.selected[1].location, "doc[6].spec")
+  assert_eq(web.ingress.selected[1].matched_rules, [0])
+  assert_false(@policy.evaluate(swapped, "web", "api", 80).allowed())
+  let batch = @policy.evaluate(swapped, "batch", "api", 443)
+  assert_false(batch.allowed())
+  assert_eq(batch.ingress.selected[0].matched_rules, [0])
+}
+
+///|
+test "explicit directions, wildcard rule, missing restrictions and TCP default" {
+  let text = fixture()
+  for
+    grant in [
+      "[{}]", "[{to: [], ports: []}]", "[{to: [{podSelector: {}}], ports: [{port: 443}]}]",
+      "[{ports: [{protocol: TCP}]}]",
+    ] {
+    let changed = text.replace(old="egress: []", new="egress: " + grant)
+    let snapshot = @manifest.parse(changed, complete=true)
+    let batch = @policy.evaluate(snapshot, "batch", "api", 443)
+    assert_true(batch.allowed())
+    assert_eq(batch.egress.selected[0].matched_rules, [0])
+  }
+  let both = text.replace(old="[Egress]", new="[Ingress, Egress]")
+  let snapshot = @manifest.parse(both, complete=true)
+  assert_false(@policy.evaluate(snapshot, "web", "batch", 443).allowed())
+}
+
+///|
+test "outbound grants select the destination and the TCP destination port" {
+  let text = fixture()
+    .replace(old="[Egress]", new="[Egress, Egress]")
+    .replace(
+      old="egress: []",
+      new="egress: [{to: [{podSelector: {matchLabels: {role: api}}}], ports: [{port: 443}]}]",
+    )
+  let snapshot = @manifest.parse(text, complete=true)
+  let ok = @policy.evaluate(snapshot, "batch", "api", 443)
+  assert_true(ok.allowed())
+  assert_eq(ok.egress.selected.length(), 1)
+  assert_false(@policy.evaluate(snapshot, "batch", "web", 443).egress.allowed())
+  assert_false(@policy.evaluate(snapshot, "batch", "api", 80).egress.allowed())
+  assert_true(
+    parse_error(
+      text.replace(old="[Egress, Egress]", new="[Ingress, Egress, Egress]"),
+    )
+    is Invalid(_, _),
+  )
+}
+
+///|
+test "unsupported policy conditions are never silently dropped" {
+  let text = fixture()
+  for
+    (old, new) in [
+      ("port: 443", "port: https"),
+      ("protocol: TCP", "protocol: UDP"),
+      ("port: 443", "port: 443\n      endPort: 444"),
+      ("- podSelector:", "- namespaceSelector:"),
+      ("- podSelector:", "- ipBlock:"),
+      ("matchLabels:", "matchExpressions:"),
+      ("policyTypes: [Ingress]", ""),
+      ("policyTypes: [Ingress]", "policyTypes: []"),
+      ("namespace: demo", "namespace: other"),
+      ("containers:", "hostNetwork: true\n  containers:"),
+    ] {
+    assert_true(
+      parse_error(text.replace(old~, new~)) is Unsupported(_, _),
+      msg=new,
+    )
+  }
+  let named = parse_error(text.replace(old="port: 443", new="port: https"))
+  assert_true(named is Unsupported("doc[5].spec.ingress[0].ports[0].port", _))
+}
+
+///|
+test "bad input is distinct from unsupported conditions" {
+  let text = fixture()
+  for n in ["0", "-1", "65536", "4294967739", "\"443\"", "true", "[]"] {
+    let input = text.replace(old="port: 443", new="port: " + n)
+    assert_true(parse_error(input) is Invalid(_, _), msg=n)
+  }
+  for
+    (old, new) in [
+      ("role: web", "role: true"),
+      ("kind: Pod", "kind: Pod\nkind: Pod"),
+      ("egress: []", "egress: [{to: [{}]}]"),
+      ("egress: []", "egress: [{from: []}]"),
+      ("[Egress]", "[Bogus]"),
+      ("protocol: TCP", "protocol: TYPO"),
+    ] {
+    assert_true(parse_error(text.replace(old~, new~)) is Invalid(_, _), msg=new)
+  }
+  assert_true(parse_error("broken: [") is Invalid(_, _))
+}
+
+///|
+test "ambiguous YAML is stopped before scalar conversion" {
+  let text = fixture()
+  for
+    (old, new) in [
+      ("port: 443", "port: 0443"),
+      ("port: 443", "port: !!int 443"),
+      ("role: web", "role: NULL"),
+      ("role: web", "role: Null"),
+      ("role: web", "role: yes"),
+      ("role: web", "role: &label web"),
+    ] {
+    assert_true(
+      parse_error(text.replace(old~, new~)) is Unsupported(_, _),
+      msg=new,
+    )
+  }
+}
+
+///|
+test "completeness attestation and Pod label knowledge are independent" {
+  let text = fixture()
+  let partial = @manifest.parse(text, complete=false)
+  let err = @test.expect_error(() => {
+    @policy.evaluate(partial, "web", "api", 443)
+  })
+  assert_true(err is Incomplete(_, _))
+  let key = "labels:\n    role: web"
+  let unknown = @manifest.parse(text.replace(old=key, new=""), complete=true)
+  let missing = @test.expect_error(() => {
+    @policy.evaluate(unknown, "web", "api", 443)
+  })
+  assert_true(missing is Incomplete("doc[2].metadata.labels", _))
+  let empty = @manifest.parse(
+    text.replace(old=key, new="labels: {}"),
+    complete=true,
+  )
+  assert_false(@policy.evaluate(empty, "web", "api", 443).allowed())
+}
+
+///|
+test "a control character must not hide the final egress isolation policy" {
+  let text = fixture()
+  let start = "---\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  namespace: demo\n  name: deny-batch-egress"
+  let truncated = text.replace(old=start, new="\u0000" + start)
+  assert_true(parse_error(truncated) is Invalid(_, _))
+}
+
+///|
+test "empty mapping keys are invalid, empty string label values are legal" {
+  let text = fixture()
+  for
+    entry in [
+      "\"\": different", "role: \"web 2\"", "bad/key/name: web", "bad..org/role: web",
+    ] {
+    let bad = text.replace(old="          role: web", new="          " + entry)
+    assert_true(parse_error(bad) is Invalid(_, _), msg=entry)
+  }
+  let ok = text.replace_all(old="role: web", new="example.org/Role_1: \"\"")
+  let snapshot = @manifest.parse(ok, complete=true)
+  assert_true(@policy.evaluate(snapshot, "web", "api", 443).allowed())
+}
+
+///|
+test "evidence includes both matching grants" {
+  let text = fixture().replace(
+    old="          role: batch",
+    new="          role: web",
+  )
+  let snapshot = @manifest.parse(text, complete=true)
+  let result = @policy.evaluate(snapshot, "web", "api", 443)
+  assert_eq(result.ingress.selected.length(), 2)
+  for hit in result.ingress.selected {
+    assert_eq(hit.matched_rules, [0])
+  }
+}

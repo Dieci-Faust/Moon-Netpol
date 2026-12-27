@@ -1,0 +1,9 @@
+import {
+  "Dieci-Faust/moon_netpol" @policy,
+  "moonbit-community/yaml",
+}
+
+import {
+  "moonbitlang/core/test",
+  "moonbitlang/x/fs",
+} for "test"

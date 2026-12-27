@@ -1,0 +1,89 @@
+name: Moon-Netpol CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      MOONBIT_INSTALL_VERSION: "1.0.0-rc1+3c0520448"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Install MoonBit on Linux and macOS
+        if: runner.os != 'Windows'
+        run: |
+          curl -fsSL --retry 3 https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+      - name: Install MoonBit on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'install-moonbit.ps1'
+          Invoke-WebRequest -Uri https://cli.moonbitlang.com/install/powershell.ps1 -OutFile $installer
+          & $installer
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value (Join-Path $HOME '.moon/bin')
+
+      - name: Verify Mooncakes dependency
+        run: |
+          moon version --all
+          moon update
+          moon tree --json | node -e '
+            const tree = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+            if (tree.status !== "success") throw new Error("Dependency resolution failed");
+            for (const [name, version] of Object.entries({
+              "Dieci-Faust/moon_fwcheck": "0.3.0",
+              "moonbit-community/yaml": "0.0.10",
+              "moonbitlang/x": "0.5.10"
+            })) {
+              const deps = tree.modules.filter(m => m.name === name);
+              if (deps.length !== 1 || deps[0].source.kind !== "registry" || deps[0].version !== version) {
+                throw new Error("Unexpected source or version for " + name + ": " + JSON.stringify(deps));
+              }
+              console.log(deps[0]);
+            }
+          '
+
+      - name: Check, build and test Wasm and JS
+        run: |
+          moon fmt --check
+          for target in wasm js; do
+            moon check --target "$target" --deny-warn
+            moon build --target "$target"
+            moon test --target "$target"
+          done
+          moon info --target js
+          git diff --exit-code -- '*.mbti'
+      - name: Check CLI verdicts and incomplete input
+        run: |
+          for target in wasm js; do
+            result=$(moon run cmd/netpol --target "$target" -- fixtures/policies.yaml --complete)
+            echo "$result"
+            grep -Fq 'web -> api TCP 443 ALLOW' <<< "$result"
+            grep -Fq 'web -> api TCP 80 DENY' <<< "$result"
+            grep -Fq 'batch -> api TCP 443 DENY | egress DENY isolated=true' <<< "$result"
+            status=0
+            partial=$(moon run cmd/netpol --target "$target" -- fixtures/policies.yaml) || status=$?
+            test "$status" -eq 4
+            grep -Fq 'INCOMPLETE' <<< "$partial"
+          done

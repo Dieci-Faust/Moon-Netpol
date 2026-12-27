@@ -1,0 +1,10 @@
+import {
+  "Dieci-Faust/moon_netpol" @policy,
+  "Dieci-Faust/moon_netpol/manifest",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "moonbitlang/x/fs",
+}
+
+pkgtype(kind: "executable")

@@ -1,0 +1,90 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: demo
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  namespace: demo
+  name: web
+  labels:
+    role: web
+spec:
+  containers:
+  - name: fixture
+    image: example.invalid/fixture:offline
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  namespace: demo
+  name: batch
+  labels:
+    role: batch
+spec:
+  containers:
+  - name: fixture
+    image: example.invalid/fixture:offline
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  namespace: demo
+  name: api
+  labels:
+    role: api
+spec:
+  containers:
+  - name: fixture
+    image: example.invalid/fixture:offline
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  namespace: demo
+  name: allow-web-to-api
+spec:
+  podSelector:
+    matchLabels:
+      role: api
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          role: web
+    ports:
+    - protocol: TCP
+      port: 443
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  namespace: demo
+  name: allow-batch-to-api
+spec:
+  podSelector:
+    matchLabels:
+      role: api
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          role: batch
+    ports:
+    - protocol: TCP
+      port: 443
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  namespace: demo
+  name: deny-batch-egress
+spec:
+  podSelector:
+    matchLabels:
+      role: batch
+  policyTypes: [Egress]
+  egress: []
