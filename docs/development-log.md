@@ -1,5 +1,13 @@
 # 开发日志
 
+## 2026-12-27 · Playgrounds 公开接口试接
+
+核对 [Playgrounds 主分支快照](https://github.com/Dieci-Faust/Moon-Fwcheck-Playgrounds/commit/2cd2077eb0d8f94b45b85edcd727de1a4018bca0)、[v0.9.0 引擎说明](https://github.com/Dieci-Faust/Moon-Fwcheck-Playgrounds/blob/v0.9.0/bridges/vscode/MOONCAKES.md)与 Mooncakes 索引。选择支持自定义合成查询的 `fwcheck_vscode/engine`。在[独立示例](https://github.com/Dieci-Faust/Moon-Netpol/tree/main/examples/playgrounds)中同时调用正式版 `moon_netpol@0.1.0` 与 `fwcheck_vscode@0.1.0`，共用注册表的 `moon_fwcheck@0.3.0`。没有修改 Playgrounds、扩展或主仓。
+
+- 先写四项预期，使用显式 Pod 地址表和固定合成规则。按顺序核对五元组和返回数量，分别展示 `evaluate_many` 的双侧证据与 `trace_batch` 的最终结果和停止行。`preview` 复核两项 INPUT 新增放行，其中 batch 的出站仍被 NetworkPolicy 拒绝。两种不同层次的判定不能相互替代。
+- 交叉评审后，补充显式默认放行与规则拒绝的区别，保留缺失 COMMIT 和多项未知接口原因。独立验证另在临时副本核对 1–64 项批次及错误输入。优化评审发现打包清单写入标准错误流，修正 CI 后在 Windows Git Bash 执行新增步骤通过。
+- 本机 Wasm、JS 各通过根模块 37 项测试和示例 7 项测试，四行 release 输出逐字节一致。复核 CLI、生成接口和根包 ZIP，33 个文件均在示例目录之外。示例只随源码仓库提供，核心依赖及发布版本未变。
+
 ## 2026-12-27 · 0.1.0 发布后的使用与维护文档
 
 - 将 GitHub 仓库简介改为中文，确认与 README 首段、moon.mod 和 Mooncakes 页面一致。README 分开介绍 CLI 与库调用，补充双侧证据、退出码和输入边界。agent.md 将每次更新同步两份文档列为交叉评审和提交前检查项。

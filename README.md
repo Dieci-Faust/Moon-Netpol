@@ -8,6 +8,7 @@
 
 - 想分析 YAML 文件，先[运行命令行示例](#命令行示例)。
 - 想在 MoonBit 项目中调用，直接[安装库并运行示例](#安装库并运行示例)。
+- 想对照 NetworkPolicy 和 iptables 的结果，运行 [Playgrounds 联合示例](#playgrounds-联合示例)。
 - 想确认清单能否分析，查看[支持范围](#支持范围)和[退出码](#退出码)。
 
 ## 命令行示例
@@ -141,6 +142,18 @@ false
 解析和求值失败时抛出 `Problem`，两个参数依次是位置和原因。`queries[1].destination` 表示第 2 项的目的端。非法名称返回 `Invalid`，名称合法但查无 Pod 返回 `Incomplete`。清单中的 Pod 位置指向 `metadata`，策略位置指向 `spec`。
 
 `Side.selected`、`Evidence.matched_rules` 和 `Evidence.missed_rules` 均只读。需要重新排序时，可用 `.iter().to_array()` 取得副本。不同调用之间不共享缓存。
+
+## Playgrounds 联合示例
+
+在 [Moon-Netpol 源码仓库](https://github.com/Dieci-Faust/Moon-Netpol)根目录执行以下命令。首次使用先执行 `moon update`。
+
+```sh
+moon -C examples/playgrounds run . --target wasm
+```
+
+示例通过 Mooncakes 调用 Moon-Netpol 0.1.0 的 `evaluate_many` 和 [Playgrounds 编辑器引擎 0.1.0](https://mooncakes.io/docs/Dieci-Faust/fwcheck_vscode) 的 `trace_batch`。同一组四项合成查询分别显示两列结果。例如 `batch → api TCP 443` 的 NetworkPolicy 出站拒绝，而演示用的 IPv4 `filter/INPUT` 规则允许。缺少入接口时，追踪结果显示 `UNKNOWN`。
+
+两列描述不同的策略输入，不能据此推断真实 Pod 网络路径。[示例源码、地址映射与手写预期](https://github.com/Dieci-Faust/Moon-Netpol/tree/main/examples/playgrounds)只随源码仓库提供，无需安装 VS Code。根库和 CLI 的依赖不变。
 
 ## 支持范围
 

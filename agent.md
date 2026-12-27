@@ -5,7 +5,7 @@
 ## 接手时先确认
 
 - 当前已发布 [Mooncakes 0.1.0](https://mooncakes.io/docs/Dieci-Faust/moon_netpol)，对应 M1.2。发布源码为 [`51e5b57`](https://github.com/Dieci-Faust/Moon-Netpol/commit/51e5b579568016f571adb58e6877a1ec5fab4aac)。仓库文档可以先于已发布包更新。版本、实测范围和校验值见[开发日志](docs/development-log.md)。
-- Playgrounds 仅在最小消费者的临时副本中验证了注册表单查与批量调用。正式入口尚未接入。M2 及后续阶段见[路线图](ROADMAP.md)，范围待用户决定。
+- [Playgrounds 联合示例](https://github.com/Dieci-Faust/Moon-Netpol/tree/main/examples/playgrounds)已接入 v0.9.0 发布的编辑器引擎。入口在本仓独立示例中，未修改 Playgrounds 或其 VS Code 扩展。M2 及后续阶段见[路线图](ROADMAP.md)，范围待用户决定。
 - 先看 `git status -sb`、最近提交和用户当前目标，再读 [README](README.md)、[设计与手写预期](docs/design.md)、[路线图](ROADMAP.md)和[开发日志](docs/development-log.md)。区分仓库现状、已发布行为和计划功能。
 
 ## 每次变更同步哪些文档
@@ -31,6 +31,12 @@
 - 限定单命名空间、不同普通 Pod、显式 `policyTypes`、空选择器或 `matchLabels`、TCP 数字端口。先校验整个快照，再校验查询。保留完整性声明，区分已知空标签和未知标签。`Invalid`、`Unsupported`、`Incomplete` 都要保留位置和原因，不能推断成确定裁决。
 - 同方向取允许规则的并集，源出站与目的入站取交集。保留两侧所有选中策略及位置，每条规则恰有一次命中或未命中记录。结果与证据只读。批量缓存按 Pod 和方向划分，仅限本次调用。查询失败不返回部分结果。
 - 仅使用附件或合成清单。不得读取主机规则或集群凭据，不连接或更改集群，不修改网络或主动发包。推送、打标签、发布及向外发送材料须有明确授权。
+
+## Playgrounds 示例的边界
+
+- `examples/playgrounds` 是独立调用方。它使用注册表的 `moon_netpol@0.1.0` 和 `fwcheck_vscode@0.1.0`，不使用本地根模块。只在示例中导入 `Dieci-Faust/fwcheck_vscode/engine`，根模块不得增加该依赖。保持 `examples/.moonignore` 排除示例与构建缓存。
+- 用合成地址表配对查询。对照 `evaluate_many`、`trace_batch` 和测试中的 `preview`，核对顺序、五元组、出入站差异和未裁决原因。不能把 INPUT 的放行变化推断为 NetworkPolicy 的变化。
+- 根目录测试不覆盖独立模块。分别执行 `moon -C examples/playgrounds test --target wasm --deny-warn` 和对应的 JS 命令，再按 [README](README.md#playgrounds-联合示例) 运行示例。核对两端输出、示例依赖来源及根包文件清单。
 
 ## 按小节开发与交叉评审
 
