@@ -16,6 +16,57 @@ test "independent policy and INPUT verdicts, including a missing interface" {
 }
 
 ///|
+test "four TCP tuples match the hand-written Pod address table in order" {
+  // Independent of address() and decode(): an incorrect round trip can agree.
+  let expected =
+    #|[
+    #|  {"src":"192.0.2.10","dst":"198.51.100.20","proto":"tcp","sport":49152,"dport":443},
+    #|  {"src":"192.0.2.10","dst":"198.51.100.20","proto":"tcp","sport":49152,"dport":80},
+    #|  {"src":"192.0.2.11","dst":"198.51.100.20","proto":"tcp","sport":49152,"dport":443},
+    #|  {"src":"192.0.2.10","dst":"192.0.2.11","proto":"tcp","sport":49152,"dport":443}
+    #|]
+  assert_eq(@json.parse(packets(queries)), @json.parse(expected))
+}
+
+///|
+test "reject two Pods sharing an IP even across queries or opposite roles" {
+  fn collision(pod : String) -> String raise {
+    if pod == "batch" {
+      address("web")
+    } else {
+      address(pod)
+    }
+  }
+
+  // Two sources, both roles in one row, then opposite roles in separate rows.
+  let api_to_batch = @netpol.Query::{
+    source: "api",
+    destination: "batch",
+    port: 443,
+  }
+  let across = [queries[0], api_to_batch]
+  ignore(packets(across))
+  for batch in [[queries[0], queries[2]], [queries[3]], across] {
+    ignore(@test.expect_error(() => packets(batch, resolve=collision)))
+  }
+  // Distinct names can still map incorrectly without any collision.
+  fn wrong(pod : String) -> String raise {
+    if pod == "web" {
+      "192.0.2.99"
+    } else {
+      address(pod)
+    }
+  }
+
+  let response = @engine.trace_batch(
+    rules,
+    "ipv4",
+    packets(queries, resolve=wrong),
+  )
+  ignore(@test.expect_error(() => decode(response, queries)))
+}
+
+///|
 test "a bad batch never yields a partial report" {
   let snapshot = demo_snapshot()
   let incomplete = { ..snapshot, complete: false, }

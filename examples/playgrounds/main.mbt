@@ -32,10 +32,24 @@ fn address(pod : String) -> String raise {
 }
 
 ///|
-fn packets(batch : Array[@netpol.Query]) -> String raise {
+fn packets(
+  batch : Array[@netpol.Query],
+  resolve~ : (String) -> String raise = address,
+) -> String raise {
+  // Share one ownership check across both roles and all queries in this batch.
+  let owners : Map[String, String] = Map([])
+  fn endpoint(pod : String) -> Json raise {
+    let ip = resolve(pod)
+    if owners.get(ip) is Some(other) && other != pod {
+      fail("duplicate example address \{ip} for \{other} and \{pod}")
+    }
+    owners[ip] = pod
+    Json::string(ip)
+  }
+
   let items : Array[Json] = batch.map(q => {
-    "src": Json::string(address(q.source)),
-    "dst": Json::string(address(q.destination)),
+    "src": endpoint(q.source),
+    "dst": endpoint(q.destination),
     "proto": "tcp",
     "sport": 49152,
     "dport": Json::number(q.port.to_double()),

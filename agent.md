@@ -35,7 +35,7 @@
 ## Playgrounds 示例的边界
 
 - `examples/playgrounds` 是独立调用方。它使用注册表的 `moon_netpol@0.1.0` 和 `fwcheck_vscode@0.1.0`，不使用本地根模块。只在示例中导入 `Dieci-Faust/fwcheck_vscode/engine`，根模块不得增加该依赖。保持 `examples/.moonignore` 排除示例与构建缓存。
-- 用合成地址表配对查询。对照 `evaluate_many`、`trace_batch` 和测试中的 `preview`，核对顺序、五元组、出入站差异和未裁决原因。不能把 INPUT 的放行变化推断为 NetworkPolicy 的变化。
+- 用合成地址表配对查询。不同 Pod 的地址在同一批的源和目的两侧都必须唯一。维护[手写五元组预期](examples/playgrounds/main_wbtest.mbt)时不要调用地址映射函数生成答案，复测跨查询冲突、同一行冲突和无冲突的错误地址。对照 `evaluate_many`、`trace_batch` 和测试中的 `preview`，核对顺序、五元组、出入站差异和未裁决原因。不能把 INPUT 的放行变化推断为 NetworkPolicy 的变化。
 - 根目录测试不覆盖独立模块。分别执行 `moon -C examples/playgrounds test --target wasm --deny-warn` 和对应的 JS 命令，再按 [README](README.md#playgrounds-联合示例) 运行示例。核对两端输出、示例依赖来源及根包文件清单。
 
 ## 按小节开发与交叉评审

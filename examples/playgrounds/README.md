@@ -11,7 +11,7 @@ moon -C examples/playgrounds run . --target js
 
 ## 手写预期
 
-对[完整的合成清单](../../fixtures/policies.yaml)调用 `evaluate_many`。同一批查询通过显式地址表变成 TCP 五元组，再交给 `trace_batch` 追踪独立的 IPv4 `filter/INPUT` 规则。源端口固定为 49152，web、batch、api 分别对应 192.0.2.10、192.0.2.11 和 198.51.100.20。地址只用于演示，不从标签推断。
+对[完整的合成清单](../../fixtures/policies.yaml)调用 `evaluate_many`。同一批查询通过显式地址表变成 TCP 五元组，再交给 `trace_batch` 追踪独立的 IPv4 `filter/INPUT` 规则。源端口固定为 49152，web、batch、api 分别对应 192.0.2.10、192.0.2.11 和 198.51.100.20。地址只用于演示，不从标签推断。同一批内，源和目的 Pod 共用一张地址表。允许重复查询同一个 Pod，若不同 Pod 映射到同一 IP，则在调用追踪引擎前整批报错。
 
 | 查询 | NetworkPolicy | Playgrounds |
 |---|---|---|
@@ -26,7 +26,7 @@ moon -C examples/playgrounds run . --target js
 
 [main.mbt](main.mbt) 仅对仓库内的合成样例声明完整。每批 1–64 项，逐项核对返回的表、链和五元组，再按输入顺序展示。输出中的行号取自 `stopSpan.line`，从 1 开始。缺少条件、规则文件不完整、推定默认放行均保留为 `UNKNOWN`。整批报错、响应数量或五元组不符时，示例以非零状态退出，不打印部分结果。
 
-[测试](main_wbtest.mbt)还调用 `preview`，把只有默认 DROP 的旧版与上面的 INPUT 规则比较。只有第 1、3 项在 INPUT 上新增放行，第 3 项的 NetworkPolicy 仍然拒绝。该变化只属于两份 iptables 输入。
+[测试](main_wbtest.mbt)按上表独立写出四个五元组，逐项核对地址、协议、端口和顺序。即使地址写错后仍然唯一，测试也会失败。测试还调用 `preview`，把只有默认 DROP 的旧版与上面的 INPUT 规则比较。只有第 1、3 项在 INPUT 上新增放行，第 3 项的 NetworkPolicy 仍然拒绝。该变化只属于两份 iptables 输入。
 
 ```sh
 moon -C examples/playgrounds tree --json

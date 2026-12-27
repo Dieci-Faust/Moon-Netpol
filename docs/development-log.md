@@ -1,5 +1,10 @@
 # 开发日志
 
+## 2026-12-27 · 联合示例的 Pod 地址配对
+
+- [联合示例](../examples/playgrounds/)在整批查询中核对地址归属，源和目的两侧都要检查。按示例约定独立写出四项 TCP 五元组，避免生成和复核共用错误地址仍然通过测试。
+- Windows 上 Wasm、JS 各 9 项通过。临时把 web 改成 batch 的地址后，两端都退出 1 且无部分裁决。另将 web 改为未占用的 `192.0.2.99`，两端的五元组测试均检出错误。根库与注册表版本未变。
+
 ## 2026-12-27 · Playgrounds 公开接口试接
 
 核对 [Playgrounds 主分支快照](https://github.com/Dieci-Faust/Moon-Fwcheck-Playgrounds/commit/2cd2077eb0d8f94b45b85edcd727de1a4018bca0)、[v0.9.0 引擎说明](https://github.com/Dieci-Faust/Moon-Fwcheck-Playgrounds/blob/v0.9.0/bridges/vscode/MOONCAKES.md)与 Mooncakes 索引。选择支持自定义合成查询的 `fwcheck_vscode/engine`。在[独立示例](https://github.com/Dieci-Faust/Moon-Netpol/tree/main/examples/playgrounds)中同时调用正式版 `moon_netpol@0.1.0` 与 `fwcheck_vscode@0.1.0`，共用注册表的 `moon_fwcheck@0.3.0`。没有修改 Playgrounds、扩展或主仓。
