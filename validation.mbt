@@ -32,10 +32,21 @@ fn check_peers(
 }
 
 ///|
+/// A decoded policy keeps its spec path for rule evidence. The resource
+/// name lives in its sibling metadata. Preserve opaque caller locations.
+fn Policy::name_path(self : Policy) -> String {
+  lexmatch self.location {
+    (re"^doc\[[1-9][0-9]*\]" as resource) + re"\.spec$" =>
+      "\{resource}.metadata.name"
+    _ => "\{self.location}.name"
+  }
+}
+
+///|
 /// Structured callers may bypass YAML or edit an already parsed snapshot.
 /// Validate even unselected policies: an invalid selector must not remove isolation.
 fn Snapshot::index(self : Snapshot) -> Map[String, Pod] raise Problem {
-  guard self.complete && !self.namespace_name.is_empty() else {
+  guard self.complete else {
     raise Incomplete(
       "snapshot", "a complete, single-namespace snapshot is required",
     )
@@ -60,7 +71,7 @@ fn Snapshot::index(self : Snapshot) -> Map[String, Pod] raise Problem {
   for policy in self.policies {
     if !@syntax.subdomain(policy.name) || names.contains(policy.name) {
       raise Invalid(
-        "\{policy.location}.name",
+        policy.name_path(),
         "invalid or duplicate policy name '\{policy.name}'",
       )
     }

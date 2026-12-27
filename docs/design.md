@@ -27,6 +27,12 @@
 | 同时有「对端正确但端口错误」和「端口正确但对端错误」两条规则 | 不允许跨规则或跨策略拼出一次命中 |
 | 同一快照按不同端口、对端及顺序重复查询 | 批量与逐次求值的每侧状态及全部证据相同。任何一项失败都不返回部分矩阵 |
 
+### M1.1 审核回归
+
+- 非法双正号端口（如 `++443`）不得被读成整数，返回 INVALID。注释和规则之间出现原始 U+0085、U+2028 或 U+2029 时，不同 YAML 版本对换行的处理不同，返回 UNSUPPORTED。
+- 文件开头的单个 UTF-8 BOM 及 CRLF 不改变矩阵或文档号。原始非法控制字符不得截断清单；转义后进入诊断的换行和控制字符必须显示为单行可读文本。
+- 完整快照中的空命名空间是非法值。显式值错误指向具体字段，解析后再改名或重名也应指向原文档中的 metadata.name。未声明完整、缺少命名空间和命名空间值非法要区分。
+
 ## 依据与可行性
 
 采用 Kubernetes v1.34.0 的 [networking.k8s.io/v1 类型定义](https://github.com/kubernetes/api/blob/v0.34.0/networking/v1/types.go#L45-L220) 与 [官方概念文档](https://kubernetes.io/docs/concepts/services-networking/network-policies/#the-two-sorts-of-pod-isolation)。核对 [校验规则](https://github.com/kubernetes/kubernetes/blob/v1.34.0/pkg/apis/networking/validation/validation.go) 和 [默认值](https://github.com/kubernetes/kubernetes/blob/v1.34.0/pkg/apis/networking/v1/defaults.go)。首轮要求显式方向，省略端口协议按 TCP。空的方向列表不允许任何连接；有一条空规则则允许所有对端和端口。空 peer 对象无效，空 podSelector 匹配本命名空间的所有 Pod。

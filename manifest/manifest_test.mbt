@@ -12,6 +12,92 @@ fn parse_error(text : String) -> @policy.Problem raise {
 }
 
 ///|
+test "invalid signs cannot become ordinary numeric ports" {
+  let text = fixture()
+  for n in ["++443", "++80", "++0_443", "\"++443\""] {
+    assert_true(
+      parse_error(text.replace(old="port: 443", new="port: " + n))
+      is Invalid(_, _),
+      msg=n,
+    )
+  }
+}
+
+///|
+test "raw Unicode line separators cannot hide a port restriction in a comment" {
+  let text = fixture().replace(
+    old="    ports:\n    - protocol: TCP\n      port: 443",
+    new="    # note\n    ports: [{port: 80}]",
+  )
+  let snapshot = @manifest.parse(text, complete=true)
+  assert_false(@policy.evaluate(snapshot, "web", "api", 443).allowed())
+  for sep in ["\u0085", "\u2028", "\u2029"] {
+    let ambiguous = text.replace(old="# note\n", new="# note" + sep)
+    assert_true(parse_error(ambiguous) is Unsupported(_, _))
+  }
+  for c in ["\u007f", "\u009f", "\ufffe", "\uffff"] {
+    assert_true(
+      parse_error(text.replace(old="# note", new="# note" + c)) is Invalid(_, _),
+    )
+  }
+}
+
+///|
+test "a single initial BOM and CRLF preserve document positions and decisions" {
+  let text = fixture()
+  let plain = @manifest.parse(text, complete=true)
+  let win = @manifest.parse(
+    "\ufeff" + text.replace_all(old="\n", new="\r\n"),
+    complete=true,
+  )
+  let queries : Array[@policy.Query] = [
+    { source: "web", destination: "api", port: 443, },
+    { source: "web", destination: "api", port: 80, },
+    { source: "batch", destination: "api", port: 443, },
+  ]
+  assert_eq(
+    @policy.evaluate_many(win, queries),
+    @policy.evaluate_many(plain, queries),
+  )
+  let inside = text.replace(old="role: web", new="role: \"w\ufeffeb\"")
+  assert_true(parse_error(inside) is Invalid("doc[2].metadata.labels.role", _))
+}
+
+///|
+test "namespace diagnostics identify the exact field" {
+  let text = fixture()
+  let name = text.replace(old="name: demo", new="name: demo.bad")
+  assert_true(parse_error(name) is Invalid("doc[1].metadata.name", _))
+  let ns = text.replace(old="namespace: demo", new="namespace: demo.bad")
+  assert_true(parse_error(ns) is Invalid("doc[2].metadata.namespace", _))
+  let other = text.replace(old="namespace: demo", new="namespace: other")
+  assert_true(parse_error(other) is Unsupported("doc[2].metadata.namespace", _))
+  let missing = text.replace(old="  namespace: demo\n", new="")
+  assert_true(
+    parse_error(missing) is Incomplete("doc[2].metadata.namespace", _),
+  )
+}
+
+///|
+test "edits to a parsed policy report metadata.name on both query paths" {
+  let snapshot = @manifest.parse(fixture(), complete=true)
+  let queries : Array[@policy.Query] = [
+    { source: "web", destination: "api", port: 443, },
+  ]
+  for name in ["bad name", snapshot.policies[0].name] {
+    snapshot.policies[1] = { ..snapshot.policies[1], name, }
+    let single = @test.expect_error(() => {
+      @policy.evaluate(snapshot, "web", "api", 443)
+    })
+    let batch = @test.expect_error(() => {
+      @policy.evaluate_many(snapshot, queries)
+    })
+    assert_true(single is Invalid("doc[6].metadata.name", _))
+    assert_true(batch is Invalid("doc[6].metadata.name", _))
+  }
+}
+
+///|
 test "actual seven-document YAML, not a second copy of the model" {
   let snapshot = @manifest.parse(fixture(), complete=true)
   assert_eq(snapshot.namespace_name, "demo")

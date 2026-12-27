@@ -87,15 +87,31 @@ fn run(args : ArrayView[String]) -> String raise @policy.Problem {
 }
 
 ///|
+fn diagnostic(problem : @policy.Problem) -> (Int32, String) {
+  let (code, kind, loc, reason) = match problem {
+    Invalid(loc, reason) => (2, "INVALID", loc, reason)
+    Unsupported(loc, reason) => (3, "UNSUPPORTED", loc, reason)
+    Incomplete(loc, reason) => (4, "INCOMPLETE", loc, reason)
+  }
+  // Paths, field names and reasons can contain text from the input. Escape
+  // only non-printable characters so one error always occupies one line.
+  let message = StringBuilder()
+  for ch in "\{kind} \{loc}: \{reason}" {
+    if ch.is_printable() {
+      message.write_char(ch)
+    } else {
+      message.write_string(ch.escape(quote=false))
+    }
+  }
+  (code, message.to_string())
+}
+
+///|
 fn main {
   let output = run(@env.args()[FIRST_ARG:]) catch {
     problem => {
-      let (code, kind, loc, reason) = match problem {
-        Invalid(loc, reason) => (2, "INVALID", loc, reason)
-        Unsupported(loc, reason) => (3, "UNSUPPORTED", loc, reason)
-        Incomplete(loc, reason) => (4, "INCOMPLETE", loc, reason)
-      }
-      println("\{kind} \{loc}: \{reason}")
+      let (code, message) = diagnostic(problem)
+      println(message)
       @env.exit(code)
     }
   }

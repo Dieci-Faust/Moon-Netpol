@@ -76,6 +76,13 @@ jobs:
           git diff --exit-code -- '*.mbti'
       - name: Check CLI verdicts and incomplete input
         run: |
+          check_error() {
+            local input="$1" code="$2" prefix="$3" status=0 output
+            shift 3
+            output=$(moon run cmd/netpol --target "$target" -- "$input" "$@") || status=$?
+            test "$status" -eq "$code"
+            [[ "$output" == "$prefix"* && "$output" != *$'\n'* ]]
+          }
           for target in wasm js; do
             result=$(moon run cmd/netpol --target "$target" -- fixtures/policies.yaml --complete)
             echo "$result"
@@ -85,8 +92,12 @@ jobs:
             grep -Fq 'allow-web-to-api@doc[5].spec.ingress matched=[] missed=[0:port]' <<< "$result"
             grep -Fq 'allow-batch-to-api@doc[6].spec.ingress matched=[] missed=[0:peer+port]' <<< "$result"
             grep -Fq 'deny-batch-egress@doc[7].spec.egress matched=[] no-rules' <<< "$result"
-            status=0
-            partial=$(moon run cmd/netpol --target "$target" -- fixtures/policies.yaml) || status=$?
-            test "$status" -eq 4
-            grep -Fq 'INCOMPLETE' <<< "$partial"
+            check_error fixtures/policies.yaml 4 'INCOMPLETE snapshot'
+            sample="_build/cli-$target.yaml"
+            sed 's/port: 443/port: ++443/' fixtures/policies.yaml > "$sample"
+            check_error "$sample" 2 'INVALID ' --complete
+            printf '%s\n' 'apiVersion: v1' 'kind: "A\nweb -> api TCP 443 ALLOW\nB"' > "$sample"
+            check_error "$sample" 3 'UNSUPPORTED doc[1].kind' --complete
+            sed 's/name: batch$/name: worker/' fixtures/policies.yaml > "$sample"
+            check_error "$sample" 4 'INCOMPLETE queries[2].source' --complete
           done

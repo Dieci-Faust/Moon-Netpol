@@ -37,6 +37,9 @@ test "validate the whole structured snapshot including unselected policies" {
     invalid({ ..data, namespace_name: "demo.bad", })
     is Invalid("snapshot.namespace", _),
   )
+  assert_true(
+    invalid({ ..data, namespace_name: "", }) is Invalid("snapshot.namespace", _),
+  )
   let pod = data.pods[1]
   data.pods[1] = { ..pod, name: "bad_name", }
   assert_true(invalid(data) is Invalid("batch.name", _))

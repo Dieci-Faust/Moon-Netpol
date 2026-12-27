@@ -36,8 +36,8 @@ pub fn parse(
     guard @syntax.subdomain(name) else {
       raise @policy.Invalid("\{location}.name", "invalid resource name")
     }
-    let current = if kind == "Namespace" {
-      name
+    let (current, ns_path) = if kind == "Namespace" {
+      (name, "\{location}.name")
     } else {
       guard meta.contains("namespace") else {
         raise @policy.Incomplete(
@@ -45,14 +45,14 @@ pub fn parse(
           "explicit namespace required",
         )
       }
-      string_field(meta, "namespace", location)
+      (string_field(meta, "namespace", location), "\{location}.namespace")
     }
     guard @syntax.namespace_name(current) else {
-      raise @policy.Invalid(location, "invalid namespace name")
+      raise @policy.Invalid(ns_path, "invalid namespace name")
     }
     if !ns.is_empty() && ns != current {
       raise @policy.Unsupported(
-        location,
+        ns_path,
         "multiple namespaces: '\{ns}' and '\{current}'",
       )
     }

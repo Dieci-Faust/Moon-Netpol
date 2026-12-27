@@ -55,6 +55,13 @@ impl @yaml.MarkedEventReceiver for Guard with fn on_event(self, event, mark) {
       if style is Plain {
         // Kubernetes' YAML conversion can resolve these differently from YAML 1.2.
         match value.to_lower() {
+          // yaml 0.0.10 strips one '+' before calling the signed integer
+          // parser. Reject a repeated sign before it can become a valid port.
+          ['+', '+', c, ..] if c.is_ascii_digit() =>
+            raise @yaml.YamlError(
+              mark~,
+              info="invalid double sign in a numeric scalar",
+            )
           "yes" | "no" | "y" | "n" | "on" | "off" | "null" =>
             stop("quote ambiguous YAML boolean-like or null-like strings")
           ['0', c, ..] if c.is_ascii_digit() ||
@@ -74,19 +81,26 @@ impl @yaml.MarkedEventReceiver for Guard with fn on_event(self, event, mark) {
 
 ///|
 fn documents(text : String) -> Array[@yaml.Yaml] raise @policy.Problem {
-  // The parser treats raw NUL as EOF, which could hide a later isolation policy.
+  // Scan before parsing: NUL truncates the stream, and YAML 1.1 and 1.2
+  // disagree on where a comment ends at these Unicode line separators.
   for offset, c in text.iter2() {
-    if c < ' ' && c != '\t' && c != '\r' && c != '\n' {
-      raise @policy.Invalid(
+    if c is ('\u0085' | '\u2028' | '\u2029') {
+      raise @policy.Unsupported(
         "offset \{offset}",
-        "invalid control character in YAML",
+        "ambiguous YAML line break, use LF or CRLF",
       )
     }
+    if (c.is_control() && c != '\t' && c != '\r' && c != '\n') ||
+      c is ('\ufffe' | '\uffff') {
+      raise @policy.Invalid("offset \{offset}", "invalid raw character in YAML")
+    }
   }
+  // Consume just the stream signature, never a BOM within a label or key.
+  let input = text.strip_prefix("\ufeff").unwrap_or(text[:])
   let limits = Guard::{ stack: [], unsupported: false, }
   try {
-    @yaml.Parser::Parser(text).load(limits, true)
-    @yaml.Yaml::load_from_string(text)
+    @yaml.Parser::Parser(input).load(limits, true)
+    @yaml.Yaml::load_from_string(input)
   } catch {
     @yaml.YamlError(mark~, info~) => {
       let path = "line \{mark.line}, column \{mark.col + 1}"
