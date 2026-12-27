@@ -1,6 +1,6 @@
 # Moon-Netpol 接手说明
 
-先读 [README](README.md)、[设计与验收表](docs/design.md)、[路线图](ROADMAP.md) 和 [开发日志](docs/development-log.md)。当前是独立的 M1 本地仓库，下一阶段需要另行决定。
+先读 [README](README.md)、[设计与验收表](docs/design.md)、[路线图](ROADMAP.md) 和 [开发日志](docs/development-log.md)。[独立仓库](https://github.com/Dieci-Faust/Moon-Netpol) 采用 [MIT 许可证](LICENSE)，当前处于 M1，下一阶段需要另行决定。
 
 ## 边界
 

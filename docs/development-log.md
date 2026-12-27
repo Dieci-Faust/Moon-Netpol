@@ -1,5 +1,9 @@
 # 开发日志
 
+## 2026-12-27 · GitHub 公开仓库与 MIT 许可
+
+按项目所有者要求，以 [Dieci-Faust/Moon-Netpol](https://github.com/Dieci-Faust/Moon-Netpol) 为独立仓库，默认分支为 `main`。在根目录添加 MIT 许可证，同步 moon.mod 的仓库地址和许可标识，补充 README 克隆步骤。第三方依赖保留原许可。此次仅公开源代码，不创建发行版或发布 Mooncakes 包。远端测试记录见 [GitHub Actions](https://github.com/Dieci-Faust/Moon-Netpol/actions/workflows/ci.yml)。
+
 ## 2026-12-27 · M1 单命名空间首轮
 
 ### 起点和依赖证据

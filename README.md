@@ -4,9 +4,11 @@
 
 ## 运行示例
 
-需要 [MoonBit](https://www.moonbitlang.com/download/)。JS 后端另需 Node.js。在仓库根目录运行，首次获取 Mooncakes 依赖需要网络或本机已有缓存。
+需要 [MoonBit](https://www.moonbitlang.com/download/)。JS 后端另需 Node.js。首次获取 Mooncakes 依赖需要网络或本机已有缓存。
 
 ```sh
+git clone https://github.com/Dieci-Faust/Moon-Netpol.git
+cd Moon-Netpol
 moon update
 moon tree --json
 moon run cmd/netpol --target wasm -- fixtures/policies.yaml --complete
@@ -50,7 +52,7 @@ moon install ./cmd/netpol --bin ./_build/bin
 ./_build/bin/netpol fixtures/policies.yaml --complete web api 443
 ```
 
-Wasm 和 JS 运行示例不需要原生 C 工具链。依赖已就绪后可用 `moon run cmd/netpol --frozen --target wasm -- fixtures/policies.yaml --complete` 离线运行。项目未发布，无需获取 Moon-Fwcheck 源码。
+Wasm 和 JS 运行示例不需要原生 C 工具链。依赖已就绪后可用 `moon run cmd/netpol --frozen --target wasm -- fixtures/policies.yaml --complete` 离线运行。Moon-Netpol 尚未发布到 Mooncakes，无需获取 Moon-Fwcheck 源码。
 
 ## 输入约定
 
@@ -66,3 +68,7 @@ Wasm 和 JS 运行示例不需要原生 C 工具链。依赖已就绪后可用 `
 根包 `Dieci-Faust/moon_netpol` 的 [evaluate](pkg.generated.mbti) 接收结构化快照，返回带两侧证据的 Decision，失败时抛出带位置和原因的 Problem。[manifest.parse](manifest/pkg.generated.mbti) 可将 YAML 转为快照。结构化调用方负责提供已归一化的同命名空间对象。调用示例见 [结构化测试](policy_test.mbt) 和 [文件测试](manifest/manifest_test.mbt)。
 
 [架构、规范与手写矩阵](docs/design.md) · [路线图](ROADMAP.md) · [开发日志](docs/development-log.md) · [接手说明](agent.md) · [三平台 CI](.github/workflows/ci.yml)
+
+## 许可证
+
+Moon-Netpol 采用 [MIT 许可证](LICENSE)。第三方依赖各自遵循其原有许可证，详见[依赖与设计取舍](docs/design.md)。
