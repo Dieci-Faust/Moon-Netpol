@@ -1,6 +1,6 @@
 # Moon-Netpol
 
-用 MoonBit 离线判断同一命名空间内两个普通 Pod 能否按 NetworkPolicy 发起 TCP 连接。输出源出站、目的入站各自的隔离状态、选中策略和命中规则。当前只覆盖一张小型矩阵，不连接集群。
+用 MoonBit 离线判断同一命名空间内两个普通 Pod 能否按 NetworkPolicy 发起 TCP 连接。可单次或批量查询，输出源出站、目的入站各自的隔离状态、选中策略、命中规则与未命中原因。无需连接集群。
 
 ## 运行示例
 
@@ -24,6 +24,8 @@ moon run cmd/netpol --target js -- fixtures/policies.yaml --complete batch api 4
 | batch → api TCP 443 | DENY | deny-batch-egress 选中，无允许规则 | allow-batch-to-api 的 ingress[0] 命中 |
 
 示例输出中，`allow-web-to-api@doc[5].spec.ingress matched=[0]` 指第 5 个 YAML 文档的第一条入站规则。文档号从 1 开始，数组下标从 0 开始。选中策略会导致该方向隔离，只有命中规则才贡献允许。相同方向取所有策略的并集，两个方向都通过才允许。删掉第 7 个文档会让第三项变为 ALLOW。
+
+例如，web 访问 TCP 80 时，`allow-web-to-api` 显示 `missed=[0:port]`，对端匹配但端口不符。另一条策略显示 `missed=[0:peer+port]`，对端和端口都不符。单独的 `peer` 表示只有对端不符。batch 的出站策略显示 `no-rules`，表示该方向没有允许规则。未命中的规则不会抵消其他规则的允许。
 
 **仅当确认相关 Pod 和该命名空间的全部 NetworkPolicy 都已提供时，才传 `--complete`。** 工具无法自行证明快照完整。未声明时不输出裁决。一条查询信息不足时整张示例矩阵停止输出。
 
@@ -65,7 +67,23 @@ Wasm 和 JS 运行示例不需要原生 C 工具链。依赖已就绪后可用 `
 
 ## 库与交接
 
-根包 `Dieci-Faust/moon_netpol` 的 [evaluate](pkg.generated.mbti) 接收结构化快照，返回带两侧证据的 Decision，失败时抛出带位置和原因的 Problem。[manifest.parse](manifest/pkg.generated.mbti) 可将 YAML 转为快照。结构化调用方负责提供已归一化的同命名空间对象。调用示例见 [结构化测试](policy_test.mbt) 和 [文件测试](manifest/manifest_test.mbt)。
+根包 `Dieci-Faust/moon_netpol` 的 [evaluate](pkg.generated.mbti) 接收结构化快照，返回带两侧证据的 Decision，失败时抛出带位置和原因的 Problem。[manifest.parse](manifest/pkg.generated.mbti) 可将 YAML 转为快照。两个入口共用名称、标签键和值的校验规则。空查询名或非法名称返回 INVALID，格式合法却找不到的 Pod 返回 INCOMPLETE。
+
+同一快照有多条查询时使用 `evaluate_many`，按输入顺序返回只读结果。下面的代码放在可抛出 `@netpol.Problem` 的函数中，假定根包别名为 `@netpol`，`snapshot` 已包含示例清单。
+
+```moonbit
+let queries : Array[@netpol.Query] = [
+  { source: "web", destination: "api", port: 443 },
+  { source: "batch", destination: "api", port: 443 },
+]
+let results = @netpol.evaluate_many(snapshot, queries)
+println(results[0].allowed()) // true
+println(results[1].egress.allowed()) // false
+```
+
+每批只校验一次快照，同一 Pod 的同方向策略选择也只做一次。任一查询出错时整批失败，`queries[1].destination` 指第二项的目的端。空批次仍检查快照完整性。不同调用之间不共享缓存。M1.1 将 `Side.selected` 和 `Evidence.matched_rules` 改为只读数组，新增的 `missed_rules` 同样只读。需要修改展示顺序时，可用 `.iter().to_array()` 取得副本。
+
+参考 [单次调用](policy_test.mbt)、[批量调用](batch_test.mbt) 和 [文件测试](manifest/manifest_test.mbt)。运行 `moon bench . --target js --release` 或 `moon bench . --target wasm --release` 可在本机对比 64 次单查与一次批量查询。
 
 [架构、规范与手写矩阵](docs/design.md) · [路线图](ROADMAP.md) · [开发日志](docs/development-log.md) · [接手说明](agent.md) · [三平台 CI](.github/workflows/ci.yml)
 

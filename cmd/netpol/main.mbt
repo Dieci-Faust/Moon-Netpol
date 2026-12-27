@@ -21,7 +21,23 @@ fn describe(name : String, side : @policy.Side) -> String {
   let selected = side.selected
     .map(e => {
       let rules = e.matched_rules.map(i => i.to_string()).join(",")
-      "\{e.policy}@\{e.location}.\{name} matched=[\{rules}]"
+      let detail = if !e.has_rules() {
+        " no-rules"
+      } else if e.missed_rules.is_empty() {
+        ""
+      } else {
+        let missed = e.missed_rules
+          .map(miss => {
+            match miss {
+              PeerMismatch(i) => "\{i}:peer"
+              PortMismatch(i) => "\{i}:port"
+              PeerAndPortMismatch(i) => "\{i}:peer+port"
+            }
+          })
+          .join(",")
+        " missed=[\{missed}]"
+      }
+      "\{e.policy}@\{e.location}.\{name} matched=[\{rules}]\{detail}"
     })
     .join(", ")
   "\{name} \{verdict(side.allowed())} isolated=\{side.isolated()} selected=[\{selected}]"
@@ -34,8 +50,14 @@ fn run(args : ArrayView[String]) -> String raise @policy.Problem {
     raise @policy.Invalid("arguments", usage)
   }
   let complete = rest is ["--complete", ..]
-  let queries = match (if complete { rest[1:] } else { rest }) {
-    [] => [("web", "api", 443), ("web", "api", 80), ("batch", "api", 443)]
+  let queries : Array[@policy.Query] = match
+    (if complete { rest[1:] } else { rest }) {
+    [] =>
+      [
+        { source: "web", destination: "api", port: 443, },
+        { source: "web", destination: "api", port: 80, },
+        { source: "batch", destination: "api", port: 443, },
+      ]
     [src, dst, port] if !src.has_prefix("-") && !dst.has_prefix("-") => {
       guard port.iter().all(c => c.is_ascii_digit()) else {
         raise @policy.Invalid("PORT", "expected a decimal TCP port")
@@ -43,7 +65,7 @@ fn run(args : ArrayView[String]) -> String raise @policy.Problem {
       let n = @string.parse_int(port, radix=10) catch {
         _ => raise @policy.Invalid("PORT", "expected a decimal TCP port")
       }
-      [(src, dst, n)]
+      [{ source: src, destination: dst, port: n, }]
     }
     _ => raise @policy.Invalid("arguments", usage)
   }
@@ -54,14 +76,12 @@ fn run(args : ArrayView[String]) -> String raise @policy.Problem {
     _ => raise @policy.Invalid(path, "expected UTF-8")
   }
   let snapshot = @manifest.parse(text, complete~)
-  // Buffer the three rows so an incomplete query cannot leave a partial matrix.
-  queries
-  .map(query => {
-    let (src, dst, port) = query
-    let result = @policy.evaluate(snapshot, src, dst, port)
+  @policy.evaluate_many(snapshot, queries)
+  .mapi((i, result) => {
+    let { source, destination, port, } = queries[i]
     let egress = describe("egress", result.egress)
     let ingress = describe("ingress", result.ingress)
-    "\{src} -> \{dst} TCP \{port} \{verdict(result.allowed())} | \{egress} | \{ingress}"
+    "\{source} -> \{destination} TCP \{port} \{verdict(result.allowed())} | \{egress} | \{ingress}"
   })
   .join("\n")
 }

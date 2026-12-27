@@ -70,16 +70,41 @@ pub fn Port::new(
 }
 
 ///|
-/// One entry per selecting policy, including policies without a match.
-pub struct Evidence {
-  policy : String
-  location : String
-  matched_rules : Array[Int32]
+/// A TCP connection attempt within the snapshot's namespace.
+pub(all) struct Query {
+  source : String
+  destination : String
+  port : Int32
 }
 
 ///|
+/// A failed condition and the zero-based index of its rule.
+#derive(Eq, Debug)
+pub(all) enum RuleMiss {
+  PeerMismatch(Int32)
+  PortMismatch(Int32)
+  PeerAndPortMismatch(Int32)
+}
+
+///|
+/// One entry per selecting policy. An empty direction has neither hits nor misses.
+#derive(Eq, Debug)
+pub struct Evidence {
+  policy : String
+  location : String
+  matched_rules : ReadOnlyArray[Int32]
+  missed_rules : ReadOnlyArray[RuleMiss]
+}
+
+///|
+pub fn Evidence::has_rules(self : Evidence) -> Bool {
+  !self.matched_rules.is_empty() || !self.missed_rules.is_empty()
+}
+
+///|
+#derive(Eq, Debug)
 pub struct Side {
-  selected : Array[Evidence]
+  selected : ReadOnlyArray[Evidence]
 }
 
 ///|
@@ -93,6 +118,7 @@ pub fn Side::allowed(self : Side) -> Bool {
 }
 
 ///|
+#derive(Eq, Debug)
 pub struct Decision {
   egress : Side
   ingress : Side

@@ -219,3 +219,41 @@ test "evidence includes both matching grants" {
     assert_eq(hit.matched_rules, [0])
   }
 }
+
+///|
+test "duplicate object names are located in metadata and scoped by kind" {
+  let text = fixture()
+  let policy = text.replace(
+    old="name: allow-batch-to-api",
+    new="name: allow-web-to-api",
+  )
+  assert_true(parse_error(policy) is Invalid("doc[6].metadata.name", _))
+  let pod = text.replace(old="name: batch", new="name: web")
+  assert_true(parse_error(pod) is Invalid("doc[3].metadata.name", _))
+  let same_name = text.replace(old="name: allow-web-to-api", new="name: web")
+  let snapshot = @manifest.parse(same_name, complete=true)
+  assert_true(@policy.evaluate(snapshot, "web", "api", 443).allowed())
+}
+
+///|
+test "a structured selector edited after parsing gets the same error path as YAML" {
+  let text = fixture()
+  let invalid = text.replace(
+    old="      role: batch\n  policyTypes: [Egress]",
+    new="      role: \"batch \"\n  policyTypes: [Egress]",
+  )
+  let location = "doc[7].spec.podSelector.matchLabels.role"
+  guard parse_error(invalid) is Invalid(yaml_path, _) else {
+    fail("expected an invalid YAML selector value")
+  }
+  assert_eq(yaml_path, location)
+  let snapshot = @manifest.parse(text, complete=true)
+  snapshot.policies[2].selector["role"] = "batch "
+  let problem = @test.expect_error(() => {
+    @policy.evaluate(snapshot, "batch", "api", 443)
+  })
+  guard problem is Invalid(edited_path, _) else {
+    fail("expected an invalid structured selector value")
+  }
+  assert_eq(edited_path, location)
+}

@@ -12,28 +12,25 @@ fn matches(
 }
 
 ///|
-fn Rule::allows(self : Rule, peer : Map[String, String], port : Int32) -> Bool {
-  (self.peers.is_empty() || self.peers.any(s => matches(s, peer))) &&
-  (
-    self.ports.is_empty() ||
-    self.ports.any(p => p.protocol.contains(Tcp) && p.range.contains_port(port))
-  )
-}
-
-///|
 priv enum Direction {
   Egress
   Ingress
 }
 
 ///|
-fn side(
+priv struct Selection {
+  policy : Policy
+  rules : Array[Rule]
+}
+
+///|
+/// A selection depends on the subject and direction only. Never cache a rule
+/// match here: the opposite endpoint and TCP port can vary between queries.
+fn select_policies(
   policies : Array[Policy],
   direction : Direction,
   subject : Map[String, String],
-  peer : Map[String, String],
-  port : Int32,
-) -> Side {
+) -> Array[Selection] {
   let selected = []
   for policy in policies {
     let rules = match direction {
@@ -41,37 +38,105 @@ fn side(
       Ingress => policy.ingress
     }
     if rules is Some(rules) && matches(policy.selector, subject) {
-      let matched_rules = []
-      for i, rule in rules {
-        if rule.allows(peer, port) {
-          matched_rules.push(i)
-        }
-      }
-      selected.push({
-        policy: policy.name,
-        location: policy.location,
-        matched_rules,
-      })
+      selected.push({ policy, rules, })
     }
   }
-  { selected, }
+  selected
+}
+
+///|
+fn side(
+  selected : Array[Selection],
+  peer : Map[String, String],
+  port : Int32,
+) -> Side {
+  let evidence = ReadOnlyArray::makei(selected.length(), i => {
+    let { policy, rules, } = selected[i]
+    let hits = []
+    let misses = []
+    for j, rule in rules {
+      let peer_ok = rule.peers.is_empty() ||
+        rule.peers.any(s => matches(s, peer))
+      let port_ok = rule.ports.is_empty() ||
+        rule.ports.any(p => {
+          p.protocol.contains(Tcp) && p.range.contains_port(port)
+        })
+      match (peer_ok, port_ok) {
+        (true, true) => hits.push(j)
+        (true, false) => misses.push(RuleMiss::PortMismatch(j))
+        (false, true) => misses.push(RuleMiss::PeerMismatch(j))
+        (false, false) => misses.push(RuleMiss::PeerAndPortMismatch(j))
+      }
+    }
+    Evidence::{
+      policy: policy.name,
+      location: policy.location,
+      matched_rules: ReadOnlyArray::from_array(hits[:]),
+      missed_rules: ReadOnlyArray::from_array(misses[:]),
+    }
+  })
+  { selected: evidence, }
 }
 
 ///|
 fn endpoint(
   pods : Map[String, Pod],
   name : String,
+  path : String,
+  field : String,
 ) -> Map[String, String] raise Problem {
   guard pods.get(name) is Some(pod) else {
-    raise Incomplete("query", "missing Pod '\{name}'")
+    raise Incomplete("\{path}.\{field}", "missing Pod '\{name}'")
   }
   guard pod.labels is Some(labels) else {
     raise Incomplete(
       "\{pod.location}.labels",
-      "unknown labels for Pod '\{name}'",
+      "unknown labels for Pod '\{name}' at \{path}.\{field}",
     )
   }
   labels
+}
+
+///|
+/// The index lives only for the duration of the call. No shared mutable state
+/// or cached results survive a caller editing a snapshot between calls.
+priv struct Batch {
+  pods : Map[String, Pod]
+  policies : Array[Policy]
+  egress : Map[String, Array[Selection]]
+  ingress : Map[String, Array[Selection]]
+}
+
+///|
+fn Batch::new(snapshot : Snapshot) -> Batch raise Problem {
+  {
+    pods: snapshot.index(),
+    policies: snapshot.policies,
+    egress: Map([]),
+    ingress: Map([]),
+  }
+}
+
+///|
+fn Batch::decide(
+  self : Batch,
+  query : Query,
+  path : String,
+) -> Decision raise Problem {
+  query.validate(path)
+  let { source, destination, port, } = query
+  let src = endpoint(self.pods, source, path, "source")
+  let dst = endpoint(self.pods, destination, path, "destination")
+  guard source != destination else {
+    raise Unsupported(path, "self traffic is outside this model")
+  }
+  let outgoing = self.egress.get_or_init(source, () => {
+    select_policies(self.policies, Egress, src)
+  })
+  let incoming = self.ingress.get_or_init(destination, () => {
+    select_policies(self.policies, Ingress, dst)
+  })
+  { egress: side(outgoing, dst, port), ingress: side(incoming, src, port), }
 }
 
 ///|
@@ -82,41 +147,19 @@ pub fn evaluate(
   destination : String,
   port : Int32,
 ) -> Decision raise Problem {
-  guard port >= 1 && port <= 65535 else {
-    raise Invalid("query.port", "expected a port in 1..65535")
-  }
-  guard snapshot.complete && !snapshot.namespace_name.is_empty() else {
-    raise Incomplete(
-      "snapshot", "a complete, single-namespace snapshot is required",
-    )
-  }
-  let pods = Map([])
-  for pod in snapshot.pods {
-    if pod.name.is_empty() || pods.contains(pod.name) {
-      raise Invalid(pod.location, "empty or duplicate Pod name '\{pod.name}'")
-    }
-    pods[pod.name] = pod
-  }
-  let names = Map([])
-  for policy in snapshot.policies {
-    if policy.name.is_empty() || names.contains(policy.name) {
-      raise Invalid(
-        policy.location,
-        "empty or duplicate policy name '\{policy.name}'",
-      )
-    }
-    names[policy.name] = true
-    if policy.ingress is None && policy.egress is None {
-      raise Unsupported(policy.location, "explicit policyTypes required")
-    }
-  }
-  let src = endpoint(pods, source)
-  let dst = endpoint(pods, destination)
-  guard source != destination else {
-    raise Unsupported("query", "self traffic is outside this model")
-  }
-  {
-    egress: side(snapshot.policies, Egress, src, dst, port),
-    ingress: side(snapshot.policies, Ingress, dst, src, port),
-  }
+  let query = Query::{ source, destination, port, }
+  Batch::new(snapshot).decide(query, "query")
+}
+
+///|
+/// Evaluate in input order. One invalid or indeterminate query fails the whole
+/// batch. An empty batch still validates the supplied snapshot.
+pub fn evaluate_many(
+  snapshot : Snapshot,
+  queries : ArrayView[Query],
+) -> ReadOnlyArray[Decision] raise Problem {
+  let batch = Batch::new(snapshot)
+  ReadOnlyArray::makei(queries.length(), i => {
+    batch.decide(queries[i], "queries[\{i}]")
+  })
 }

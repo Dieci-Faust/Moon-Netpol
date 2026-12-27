@@ -1,4 +1,25 @@
 ///|
+fn labels(
+  node : @yaml.Yaml,
+  path : String,
+) -> Map[String, String] raise @policy.Problem {
+  let result = Map([])
+  for key, value in mapping(node, path) {
+    guard @syntax.label_key(key) else {
+      raise @policy.Invalid("\{path}.\{key}", "invalid label key")
+    }
+    guard value is String(text) && @syntax.label_value(text) else {
+      raise @policy.Invalid(
+        "\{path}.\{key}",
+        "invalid label value, expected a Kubernetes label string",
+      )
+    }
+    result[key] = text
+  }
+  result
+}
+
+///|
 fn selector(
   node : @yaml.Yaml,
   path : String,

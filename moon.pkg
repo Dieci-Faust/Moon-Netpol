@@ -1,7 +1,9 @@
 import {
   "Dieci-Faust/moon_fwcheck" @fw,
+  "Dieci-Faust/moon_netpol/internal/syntax",
 }
 
 import {
+  "moonbitlang/core/bench",
   "moonbitlang/core/test",
 } for "test"

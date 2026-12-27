@@ -82,6 +82,9 @@ jobs:
             grep -Fq 'web -> api TCP 443 ALLOW' <<< "$result"
             grep -Fq 'web -> api TCP 80 DENY' <<< "$result"
             grep -Fq 'batch -> api TCP 443 DENY | egress DENY isolated=true' <<< "$result"
+            grep -Fq 'allow-web-to-api@doc[5].spec.ingress matched=[] missed=[0:port]' <<< "$result"
+            grep -Fq 'allow-batch-to-api@doc[6].spec.ingress matched=[] missed=[0:peer+port]' <<< "$result"
+            grep -Fq 'deny-batch-egress@doc[7].spec.egress matched=[] no-rules' <<< "$result"
             status=0
             partial=$(moon run cmd/netpol --target "$target" -- fixtures/policies.yaml) || status=$?
             test "$status" -eq 4

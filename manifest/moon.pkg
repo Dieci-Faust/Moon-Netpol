@@ -1,5 +1,6 @@
 import {
   "Dieci-Faust/moon_netpol" @policy,
+  "Dieci-Faust/moon_netpol/internal/syntax",
   "moonbit-community/yaml",
 }
 

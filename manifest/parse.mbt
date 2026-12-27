@@ -8,7 +8,7 @@ pub fn parse(
   let pods = []
   let policies = []
   let mut ns = ""
-  let mut declared = false
+  let seen = Map([])
   for i, doc in documents(text) {
     let path = "doc[\{i + 1}]"
     let obj = mapping(doc, path)
@@ -33,14 +33,10 @@ pub fn parse(
     let location = "\{path}.metadata"
     let meta = mapping(required(obj, "metadata", path), location)
     let name = string_field(meta, "name", location)
-    guard subdomain(name) else {
+    guard @syntax.subdomain(name) else {
       raise @policy.Invalid("\{location}.name", "invalid resource name")
     }
     let current = if kind == "Namespace" {
-      if declared && name == ns {
-        raise @policy.Invalid(location, "duplicate Namespace '\{ns}'")
-      }
-      declared = true
       name
     } else {
       guard meta.contains("namespace") else {
@@ -51,7 +47,7 @@ pub fn parse(
       }
       string_field(meta, "namespace", location)
     }
-    guard current.length() <= 63 && component(current, dns=true) else {
+    guard @syntax.namespace_name(current) else {
       raise @policy.Invalid(location, "invalid namespace name")
     }
     if !ns.is_empty() && ns != current {
@@ -61,6 +57,16 @@ pub fn parse(
       )
     }
     ns = current
+    // The structured Policy stores its spec location, so report duplicate
+    // metadata here while the original resource path is still available.
+    let identity = (kind, name)
+    if seen.get(identity) is Some(first) {
+      raise @policy.Invalid(
+        "\{location}.name",
+        "duplicate \{kind} '\{name}', first seen at \{first}.name",
+      )
+    }
+    seen[identity] = location
     if kind == "Pod" {
       if obj.get("spec") is Some(spec) {
         match mapping(spec, "\{path}.spec").get("hostNetwork") {
