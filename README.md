@@ -1,89 +1,74 @@
 # Moon-Netpol
 
-用 MoonBit 离线判断同一命名空间内两个普通 Pod 能否按 NetworkPolicy 发起 TCP 连接。可单次或批量查询，输出源出站、目的入站各自的隔离状态、选中策略、命中规则与未命中原因。无需连接集群。
+用 MoonBit 离线分析 Kubernetes NetworkPolicy，判断同一命名空间内两个 Pod 之间的 TCP 连接是否获准，并列出出站和入站策略的命中规则与未命中原因。
 
-## 从 Mooncakes 安装库
+[Mooncakes 0.1.0](https://mooncakes.io/docs/Dieci-Faust/moon_netpol) · [三平台 CI](https://github.com/Dieci-Faust/Moon-Netpol/actions/workflows/ci.yml) · [MIT 许可](LICENSE)
 
-在已有的 [MoonBit](https://www.moonbitlang.com/download/) 模块根目录执行以下命令。只需直接依赖 [Moon-Netpol](https://mooncakes.io/docs/Dieci-Faust/moon_netpol)，Moon-Fwcheck 由注册表自动解析。
+**使用前请确认快照完整。** 只有在提供相关 Pod 和该命名空间的全部 NetworkPolicy 后，才能指定 `--complete` 或 `complete=true`。工具无法自行确认完整性。结果只说明策略是否允许发起连接，无法证明端口在监听、Service 转发正确或网络实际可达。
+
+- 想分析 YAML 文件，先[运行命令行示例](#命令行示例)。
+- 想在 MoonBit 项目中调用，直接[安装库并运行示例](#安装库并运行示例)。
+- 想确认清单能否分析，查看[支持范围](#支持范围)和[退出码](#退出码)。
+
+## 命令行示例
+
+安装 [MoonBit](https://www.moonbitlang.com/download/) 后，在终端执行以下命令。首次获取依赖需要网络或已有缓存。Wasm 后端无需 Node.js 或 C 工具链。
+
+```sh
+git clone https://github.com/Dieci-Faust/Moon-Netpol.git
+cd Moon-Netpol
+moon update
+moon run cmd/netpol --target wasm -- fixtures/policies.yaml --complete
+```
+
+省略查询参数时，CLI 对[示例清单](fixtures/policies.yaml)执行以下三项固定查询。使用自己的文件时，请在 `--complete` 后依次指定源 Pod、目的 Pod 和 TCP 目的端口。
+
+| 查询 | 源出站 | 目的入站 | 最终结果 |
+|---|---|---|---|
+| web → api TCP 443 | 未隔离 | `allow-web-to-api` 的规则 0 命中 | ALLOW |
+| web → api TCP 80 | 未隔离 | 已隔离，无规则命中 | DENY |
+| batch → api TCP 443 | `deny-batch-egress` 选中，无允许规则 | `allow-batch-to-api` 的规则 0 命中 | DENY |
+
+单独检查第三项时运行以下命令。
+
+```sh
+moon run cmd/netpol --target wasm -- fixtures/policies.yaml --complete batch api 443
+```
+
+**为什么入站命中仍然拒绝？** 同一方向只要有一条规则命中就允许，未隔离的方向默认允许。最终需要源出站和目的入站都允许。这里 `batch` 的出站已隔离，且没有允许规则。移除清单第 7 个文档后，该查询变成 ALLOW。
+
+### 读懂判定证据
+
+| 输出片段 | 含义 |
+|---|---|
+| `isolated=false selected=[]` | 没有策略在这个方向选中该 Pod |
+| `allow-web-to-api@doc[5].spec.ingress matched=[0]` | 第 5 个 YAML 文档的第 1 条入站规则命中。文档号从 1 开始，规则下标从 0 开始 |
+| `missed=[0:port]` | 规则 0 的端口不匹配。`peer` 表示对端不匹配，`peer+port` 表示两者均不匹配 |
+| `matched=[] no-rules` | 该策略选中了 Pod，但在这个方向没有规则。其他选中策略仍可允许连接 |
+
+### 退出码
+
+脚本应先检查退出码。仅退出码 0 包含裁决。其余情况输出单行诊断，换行和控制字符会被转义。批量查询中任一项出错，整批都不输出裁决。
+
+| 退出码 | 结果 | 常见情况 |
+|---:|---|---|
+| 0 | ALLOW 或 DENY | 得到确定的策略裁决 |
+| 2 | INVALID | 文件读取失败、非法 YAML、重复名称、端口越界 |
+| 3 | UNSUPPORTED | 命名端口、未支持的选择器、隐式策略方向 |
+| 4 | INCOMPLETE | 未声明快照完整、查无 Pod、查询端标签未知 |
+
+## 安装库并运行示例
+
+在已有 MoonBit 模块根目录执行以下命令。新建示例项目时，先执行 `moon new netpol_demo --user scratch` 和 `cd netpol_demo`。只需直接依赖 Moon-Netpol，Mooncakes 会自动解析 Moon-Fwcheck。
 
 ```sh
 moon add Dieci-Faust/moon_netpol@0.1.0
 moon tree --json
 ```
 
-从空目录开始可先执行 `moon new netpol_demo --user scratch` 和 `cd netpol_demo`，再添加依赖。将[库示例](#库与交接)的两段代码分别写入 `cmd/main/moon.pkg` 和 `cmd/main/main.mbt`，执行 `moon run cmd/main --target wasm`。
+将下面两个代码块分别写入示例项目的对应文件。示例只包含离线分析所需的字段，不能直接部署到集群。
 
-## 从源码运行 CLI
-
-需要 [MoonBit](https://www.moonbitlang.com/download/)。JS 后端另需 Node.js。首次获取 Mooncakes 依赖需要网络或本机已有缓存。
-
-```sh
-git clone https://github.com/Dieci-Faust/Moon-Netpol.git
-cd Moon-Netpol
-moon update
-moon tree --json
-moon run cmd/netpol --target wasm -- fixtures/policies.yaml --complete
-moon run cmd/netpol --target js -- fixtures/policies.yaml --complete batch api 443
-```
-
-第一条运行命令查询 [合成清单](fixtures/policies.yaml) 的三项固定组合。第二条指定源 Pod、目的 Pod 和 TCP 目的端口，可换成自己清单中的名字。
-
-| 查询 | 结果 | 源出站 | 目的入站 |
-|---|---|---|---|
-| web → api TCP 443 | ALLOW | 未隔离 | allow-web-to-api 的 ingress[0] 命中 |
-| web → api TCP 80 | DENY | 未隔离 | 已隔离，无规则命中 |
-| batch → api TCP 443 | DENY | deny-batch-egress 选中，无允许规则 | allow-batch-to-api 的 ingress[0] 命中 |
-
-示例输出中，`allow-web-to-api@doc[5].spec.ingress matched=[0]` 指第 5 个 YAML 文档的第一条入站规则。文档号从 1 开始，数组下标从 0 开始。选中策略会导致该方向隔离，只有命中规则才贡献允许。相同方向取所有策略的并集，两个方向都通过才允许。删掉第 7 个文档会让第三项变为 ALLOW。
-
-例如，web 访问 TCP 80 时，`allow-web-to-api` 显示 `missed=[0:port]`，对端匹配但端口不符。另一条策略显示 `missed=[0:peer+port]`，对端和端口都不符。单独的 `peer` 表示只有对端不符。batch 的出站策略显示 `no-rules`，表示该方向没有允许规则。未命中的规则不会抵消其他规则的允许。
-
-**仅当确认相关 Pod 和该命名空间的全部 NetworkPolicy 都已提供时，才传 `--complete`。** 工具无法自行证明快照完整。未声明时不输出裁决。一条查询信息不足时整张示例矩阵停止输出。
-
-| 退出码 | 含义 | 例子 |
-|---:|---|---|
-| 0 | 得到 ALLOW 或 DENY | 确定拒绝属于有效分析结果 |
-| 2 | INVALID | 文件读取失败、非法 YAML、重复名称、端口越界 |
-| 3 | UNSUPPORTED | 命名端口、未建模的选择器、隐式方向 |
-| 4 | INCOMPLETE | 未声明完整、查无 Pod、查询端标签未知 |
-
-CLI 诊断占一行，文件名、字段和原因中的换行及控制字符会被转义。脚本应先检查退出码，只有退出码 0 才读取裁决。
-
-## 构建与安装
-
-```sh
-moon check --target wasm --deny-warn
-moon build --target wasm
-moon test --target wasm
-moon check --target js --deny-warn
-moon build --target js
-moon test --target js
-```
-
-可在已配置原生 C 工具链的终端安装本地 CLI。Windows 可用已配置 MSVC 环境的终端。以下命令只写项目的构建目录。
-
-```sh
-moon install ./cmd/netpol --bin ./_build/bin
-./_build/bin/netpol fixtures/policies.yaml --complete web api 443
-```
-
-Wasm 和 JS 运行示例不需要原生 C 工具链。依赖已就绪后可用 `moon run cmd/netpol --frozen --target wasm -- fixtures/policies.yaml --complete` 离线运行。
-
-## 输入约定
-
-- 以 Kubernetes v1.34.0 的 `networking.k8s.io/v1` 为基准。清单使用 UTF-8 多文档 YAML，可带文件开头的单个 BOM，支持 v1 Pod、可选的 v1 Namespace 和 NetworkPolicy。Pod 与策略均须显式填写相同的 `metadata.namespace`。缺少该字段返回 INCOMPLETE，空字符串或非法名称返回 INVALID。
-- 查询端的 `metadata.labels: {}` 表示已知空标签。省略标签按信息未知处理。仅接受字符串标签，易歧义的字符串请加引号。支持空选择器和 `podSelector.matchLabels`。策略顶层省略 `podSelector` 按空选择器处理。
-- 策略须有非空 `policyTypes`。支持 ingress/from、egress/to 和 TCP 数字端口 1–65535。协议省略时按 TCP。方向规则列表省略或为空时不贡献允许。单条规则中的 peer 或 ports 列表省略或为空时，该条件不限。
-- 跨命名空间、`namespaceSelector`、`matchExpressions`、`ipBlock`、`endPort`、命名端口、其他协议、Pod 自身通信及 `hostNetwork: true` 暂不支持。发现无法解释的策略时停止分析整个清单。
-- YAML 解析使用 [moonbit-community/yaml 0.0.10](https://github.com/moonbit-community/yaml.mbt)（MIT）。限制锚点、别名、标签标记、合并键、歧义标量和超过 64 层的嵌套。只校验与本模型有关的字段，不覆盖 Kubernetes API Server 的完整校验。
-- 建议使用 LF 或 CRLF 换行。原始 U+0085、U+2028、U+2029 在不同 YAML 版本中可能改变注释范围，整份清单返回 UNSUPPORTED。非法原始控制字符和 `++443` 这样的双正号端口会返回 INVALID。
-- 假定底层网络可达且 CNI 执行标准策略。结果只描述发起连接的策略许可，无法证明端口在监听、Service 转发正确或网络实际可达。
-
-## 库与交接
-
-根包 `Dieci-Faust/moon_netpol` 的 [evaluate](pkg.generated.mbti) 接收结构化快照，返回带两侧证据的 Decision，失败时抛出带位置和原因的 Problem。[manifest.parse](manifest/pkg.generated.mbti) 可将 YAML 转为快照。两个入口共用名称、标签键和值的校验规则。空查询名或非法名称返回 INVALID，格式合法却找不到的 Pod 返回 INCOMPLETE。
-
-在消费者模块中，使用以下 `moon.pkg` 和 `main.mbt`。本例仅用两个 Pod 和一条策略的必要字段演示离线分析，不可直接部署。命令入口运行后依次输出 `true`、`false` 和 `0`，最后一项是命中规则的下标。
+**`cmd/main/moon.pkg`**
 
 ```moonbit
 import {
@@ -93,6 +78,8 @@ import {
 
 pkgtype(kind: "executable")
 ```
+
+**`cmd/main/main.mbt`**
 
 ```moonbit
 fn run() -> Unit raise @netpol.Problem {
@@ -132,14 +119,69 @@ fn main {
 }
 ```
 
-只查一项可用 `@netpol.evaluate(snapshot, "web", "api", 443)`。自行构造快照时，`@netpol.Port::new(Tcp, Some(443))` 可推断协议类型，无需额外导入 Moon-Fwcheck。Pod 的 `labels` 用 `None` 表示未知，用 `Some(Map([]))` 表示已知为空。清单中的 Pod 位置指向 metadata，策略位置指向 spec。
+运行 `moon run cmd/main --target wasm` 后，应看到以下三行输出。
 
-每批只校验一次快照，同一 Pod 的同方向策略选择也只做一次。任一查询出错时整批失败，`queries[1].destination` 指第二项的目的端。空批次仍检查快照完整性。不同调用之间不共享缓存。M1.1 将 `Side.selected` 和 `Evidence.matched_rules` 改为只读数组，新增的 `missed_rules` 同样只读。需要修改展示顺序时，可用 `.iter().to_array()` 取得副本。
+```text
+true
+false
+0
+```
 
-参考 [单次调用](policy_test.mbt)、[批量调用](batch_test.mbt) 和 [文件测试](manifest/manifest_test.mbt)。运行 `moon bench . --target js --release` 或 `moon bench . --target wasm --release` 可在本机对比 64 次单查与一次批量查询。
+前两行表示 TCP 443 获准、TCP 80 被拒绝。最后一行是 443 命中的入站规则下标。该示例的输入固定，处理任意清单时请先检查 `selected` 和 `matched_rules` 是否为空。
 
-[架构、规范与手写矩阵](docs/design.md) · [外部离线对照](docs/comparison.md) · [路线图](ROADMAP.md) · [开发日志](docs/development-log.md) · [接手说明](agent.md) · [三平台 CI](https://github.com/Dieci-Faust/Moon-Netpol/actions/workflows/ci.yml)
+### 公开接口
 
-## 许可证
+| 调用 | 用途 |
+|---|---|
+| [`@manifest.parse(text, complete=true)`](manifest/pkg.generated.mbti) | 将同一命名空间的 YAML 转为 `Snapshot` |
+| [`@netpol.evaluate(snapshot, "web", "api", 443)`](pkg.generated.mbti) | 返回一次查询的 `Decision`。用 `allowed()` 取最终结果，用 `egress` 和 `ingress` 查看两侧证据 |
+| [`@netpol.evaluate_many(snapshot, queries)`](batch_test.mbt) | 按输入顺序返回只读结果。每批校验一次快照，按 Pod 和方向复用策略选择。空批次仍校验快照 |
+| [`@netpol.Port::new(Tcp, Some(443))`](policy_test.mbt) | 直接构造 TCP 端口约束，编译器可推断协议类型，无需另行导入 Moon-Fwcheck |
+
+解析和求值失败时抛出 `Problem`，两个参数依次是位置和原因。`queries[1].destination` 表示第 2 项的目的端。非法名称返回 `Invalid`，名称合法但查无 Pod 返回 `Incomplete`。清单中的 Pod 位置指向 `metadata`，策略位置指向 `spec`。
+
+`Side.selected`、`Evidence.matched_rules` 和 `Evidence.missed_rules` 均只读。需要重新排序时，可用 `.iter().to_array()` 取得副本。不同调用之间不共享缓存。
+
+## 支持范围
+
+以 Kubernetes v1.34.0 的 `networking.k8s.io/v1` 为基准，假定 CNI 执行标准策略。只校验模型使用的字段，完整的 Kubernetes API 校验仍由 API Server 负责。
+
+| 条件 | 当前行为 |
+|---|---|
+| 对象与命名空间 | 支持 v1 Pod、可选的 v1 Namespace 和 NetworkPolicy。Pod 与策略须显式填写相同的 `metadata.namespace`。缺失返回 INCOMPLETE，空字符串或非法名称返回 INVALID |
+| 标签与选择器 | 支持空选择器和 `podSelector.matchLabels`，策略顶层省略 `podSelector` 按空选择器处理。标签键值须为字符串。查询端的 `labels: {}` 表示已知为空，省略表示未知。结构化调用分别用 `Some(Map([]))` 和 `None` |
+| 方向与端口 | 须显式给出非空 `policyTypes`。支持 `ingress/from`、`egress/to` 和 TCP 数字端口 1–65535。省略协议时按 TCP 处理 |
+| 方向规则 | `policyTypes` 已声明 Ingress 时，省略 `ingress` 或写 `ingress: []` 都不会授予入站许可。`ingress: [{}]` 则允许所有入站对端和端口。出站同理 |
+| 单条规则 | 省略对端或端口字段，或显式写空列表（如 `from: []`、`ports: []`），对应条件不限。只有键名的 `ports:` 无效 |
+
+暂不支持跨命名空间、`namespaceSelector`、`matchExpressions`、`ipBlock`、`endPort`、命名端口、其他协议、Pod 自身通信和 `hostNetwork: true`。遇到无法解释的策略会停止分析整个清单。
+
+**YAML 格式** 使用 UTF-8 多文档 YAML，可带一个文件开头的 BOM。建议使用 LF 或 CRLF。易歧义的字符串请加引号。解析器限制锚点、别名、标签标记、合并键、歧义标量和超过 64 层的嵌套。原始 U+0085、U+2028、U+2029 返回 UNSUPPORTED，非法原始控制字符和 `++443` 这样的端口返回 INVALID。详见[清单测试](manifest/manifest_test.mbt)。
+
+## 构建与验证
+
+以下命令在 Moon-Netpol 仓库根目录执行。JS 后端需安装 Node.js。
+
+```sh
+moon check --target wasm --deny-warn
+moon build --target wasm
+moon test --target wasm
+moon check --target js --deny-warn
+moon build --target js
+moon test --target js
+```
+
+依赖就绪后，可用 `moon run cmd/netpol --frozen --target wasm -- fixtures/policies.yaml --complete` 离线运行。安装原生 CLI 需要 C 工具链，Windows 可使用已配置 MSVC 的终端。
+
+```sh
+moon install ./cmd/netpol --bin ./_build/bin
+./_build/bin/netpol fixtures/policies.yaml --complete web api 443
+```
+
+0.1.0 发布时，Wasm、JS 和 Windows Native 各通过 37 项测试。[判定矩阵](matrix_test.mbt)覆盖 512 组组合。[独立离线对照](docs/comparison.md)中，72 项最终裁决均与手写预期和 netpol-analyzer v1.4.4 一致。对照范围限于双方支持的合成清单，未进行集群或 CNI 实测。
+
+## 项目资料
+
+[设计与规范](docs/design.md) · [路线图](ROADMAP.md) · [开发日志](docs/development-log.md) · [维护与交接](agent.md)
 
 Moon-Netpol 采用 [MIT 许可证](LICENSE)。第三方依赖各自遵循其原有许可证，详见[依赖与设计取舍](docs/design.md)。

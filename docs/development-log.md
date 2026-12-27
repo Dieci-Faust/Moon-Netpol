@@ -1,5 +1,11 @@
 # 开发日志
 
+## 2026-12-27 · 0.1.0 发布后的使用与维护文档
+
+- 将 GitHub 仓库简介改为中文，确认与 README 首段、moon.mod 和 Mooncakes 页面一致。README 分开介绍 CLI 与库调用，补充双侧证据、退出码和输入边界。agent.md 将每次更新同步两份文档列为交叉评审和提交前检查项。
+- 三方复核后，明确区分本地根模块和注册表依赖，补充方向规则省略、空列表、空规则和裸 `ports:` 的差异。用合成清单复测这几种写法，结果与说明一致。
+- Windows 本机 Wasm、JS 各通过 37 项测试，复核 CLI 三项矩阵、单查及完整性诊断。在独立模块安装注册表 0.1.0，原样运行 README 两个代码块，两个后端均输出 true、false、0。没有改动代码或重发 Mooncakes 包。
+
 ## 2026-12-27 · M1.2 完成 · Mooncakes 0.1.0
 
 从[发布提交 51e5b57](https://github.com/Dieci-Faust/Moon-Netpol/commit/51e5b579568016f571adb58e6877a1ec5fab4aac)导出干净副本，复测三个后端并逐文件核对打包内容。[Windows、Linux、macOS CI](https://github.com/Dieci-Faust/Moon-Netpol/actions/runs/52069796108)全通过。按授权执行 `moon publish`，服务器返回 200 OK。[Mooncakes 模块](https://mooncakes.io/docs/Dieci-Faust/moon_netpol)的索引版本为 0.1.0，中文简介、MIT 许可和 SHA-256 均与发布包一致。

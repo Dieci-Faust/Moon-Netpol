@@ -1,20 +1,54 @@
-# Moon-Netpol 接手说明
+# Moon-Netpol 维护与交接
 
-先读 [README](README.md)、[设计与验收表](docs/design.md)、[路线图](ROADMAP.md) 和 [开发日志](docs/development-log.md)。[独立仓库](https://github.com/Dieci-Faust/Moon-Netpol) 采用 [MIT 许可证](LICENSE)。M1.2 对应模块 `Dieci-Faust/moon_netpol@0.1.0`，M2 需另行决定。
+**每次更新项目都要同步更新 [README.md](README.md) 和 [agent.md](agent.md)。** 在本次变更中完成两份文档的修订，交叉评审和提交前都要核对。项目简介保持中文。
 
-## 边界
+## 接手时先确认
 
-- 核心算法、语义与关键测试用 MoonBit。根包 model.mbt、validation.mbt、policy.mbt 实现结构化模型、校验与双向求值。manifest/ 负责 YAML 和诊断，根包与 manifest 共用本仓 internal/syntax 的名称和标签检查。cmd/netpol/ 只处理参数、离线文件和输出。
-- 证据保持只读，每条规则必须有且只有一次命中或未命中记录。批量索引仅限一次调用，复用选择结果时必须区分方向和 Pod。修改求值逻辑后复核 matrix_test.mbt，性能对照见 evaluate_bench_test.mbt。
-- 仅从 Mooncakes 引用 `Dieci-Faust/moon_fwcheck@0.3.0` 的公开根包。禁止导入上游 internal、路径替代、复制主仓源码、依赖另一个配套仓或修改主仓。新增上游需求先记录最小签名、用例和兼容性。检查 [生成的接口](pkg.generated.mbti)，不要手改生成文件。
-- 保留显式快照完整性、同方向并集、两端交集、全部选中策略及命中位置。未知、无效和不支持要说明位置与原因，不能变成确定裁决。保留 YAML 防截断、空键和歧义值回归。
-- 仅用附件或自建合成数据。不得读取主机规则、集群凭据，不能修改网络、集群或主动发包。无明确授权不推送、打标签、发布或向外发送材料。
+- 当前已发布 [Mooncakes 0.1.0](https://mooncakes.io/docs/Dieci-Faust/moon_netpol)，对应 M1.2。发布源码为 [`51e5b57`](https://github.com/Dieci-Faust/Moon-Netpol/commit/51e5b579568016f571adb58e6877a1ec5fab4aac)。仓库文档可以先于已发布包更新。版本、实测范围和校验值见[开发日志](docs/development-log.md)。
+- Playgrounds 仅在最小消费者的临时副本中验证了注册表单查与批量调用。正式入口尚未接入。M2 及后续阶段见[路线图](ROADMAP.md)，范围待用户决定。
+- 先看 `git status -sb`、最近提交和用户当前目标，再读 [README](README.md)、[设计与手写预期](docs/design.md)、[路线图](ROADMAP.md)和[开发日志](docs/development-log.md)。区分仓库现状、已发布行为和计划功能。
 
-## 变更检查
+## 每次变更同步哪些文档
 
-1. 先记录手写预期和失败样例，再写结构化测试，最后接清单。不要用实现输出反填预期。
-2. 在仓库根目录执行 `moon tree --json`，核对直接依赖均来自 registry，版本与 moon.mod 一致。索引缺失时先 `moon update`。
-3. 执行 `moon fmt`，按 README 分别检查、构建和测试 wasm 与 js。执行 `moon info --target js` 审核生成接口。两端都跑完整矩阵、单查询和省略 `--complete` 的失败样例。原生安装另需 C 工具链。
-4. 更改判定逻辑时复核[离线共同子集](docs/comparison.md)。跨后端一致不能代替外部对照，离线对照也不代表集群实测。更新开发日志，注明环境、范围、缺口和假设。
-5. 按小节请优化、审查、独立验证三位子智能体交叉评审，修复后复测。提交前检查 `git diff --cached --check` 和暂存文件列表。不要提交构建产物、缓存、个人路径或凭据。
-6. 发布前从干净副本核对版本、中文简介、MIT 许可和依赖。运行 `moon check` 后检查 `moon package --list --frozen` 和 `moon publish --dry-run`。当前 moon 会在新目录解压并检查依赖，publish 不能加 `--frozen`。正式发布须有明确授权。发布后在无 moon.work 的新项目用注册表安装，并按 README 验证示例。
+| 文件 | 读者与更新内容 |
+|---|---|
+| [README.md](README.md) | 面向使用者。更新与本次工作相关的安装、示例、输出、接口、限制或验证结论。安装命令只指向已发布版本，未发布的变化明确标注 |
+| [agent.md](agent.md) | 面向接手者。同步当前阶段、实现入口、约束、检查方法和遗留事项。保留本节的每次更新要求 |
+| [开发日志](docs/development-log.md) | 记录实际修改、评审发现、修复、验证环境和未覆盖项。阶段或验收范围变化时同步[路线图](ROADMAP.md)与[设计文档](docs/design.md) |
+
+核对 README 首段、[moon.mod](moon.mod) 的 `description` 和 [GitHub 仓库简介](https://github.com/Dieci-Faust/Moon-Netpol)，保持中文且含义一致。记录真实变化，避免只改日期或把开发日志整段复制到两份文档。发布新版后再核对 Mooncakes 页面。
+
+## 实现入口与约束
+
+| 位置 | 职责与回归用例 |
+|---|---|
+| [model.mbt](model.mbt)、[validation.mbt](validation.mbt) | 公开类型、快照与查询校验。检查[错误分类和定位](validation_test.mbt) |
+| [policy.mbt](policy.mbt) | 单查、批量和双侧证据。核对[基础规则](policy_test.mbt)、[批量一致性](batch_test.mbt)与[组合矩阵](matrix_test.mbt) |
+| [manifest/parse.mbt](manifest/parse.mbt)、[manifest/rules.mbt](manifest/rules.mbt)、[manifest/yaml.mbt](manifest/yaml.mbt) | YAML、策略转换与诊断。两条入口共用本仓 [internal/syntax](internal/syntax/labels.mbt)。保留[清单回归](manifest/manifest_test.mbt)中的防截断、空键和歧义值检查 |
+| [cmd/netpol/main.mbt](cmd/netpol/main.mbt) | 仅处理参数、离线文件、输出与退出码。错误诊断保持单行，见 [CLI 测试](cmd/netpol/main_wbtest.mbt) |
+
+- 核心算法、语义和关键测试使用 MoonBit。只通过 Mooncakes 正式包 `Dieci-Faust/moon_fwcheck@0.3.0` 的公开根包复用能力。禁止导入上游 internal、路径替代、复制或修改主仓源码、依赖其他配套仓。上游能力缺口先记录最小签名、用例和兼容性。
+- 限定单命名空间、不同普通 Pod、显式 `policyTypes`、空选择器或 `matchLabels`、TCP 数字端口。先校验整个快照，再校验查询。保留完整性声明，区分已知空标签和未知标签。`Invalid`、`Unsupported`、`Incomplete` 都要保留位置和原因，不能推断成确定裁决。
+- 同方向取允许规则的并集，源出站与目的入站取交集。保留两侧所有选中策略及位置，每条规则恰有一次命中或未命中记录。结果与证据只读。批量缓存按 Pod 和方向划分，仅限本次调用。查询失败不返回部分结果。
+- 仅使用附件或合成清单。不得读取主机规则或集群凭据，不连接或更改集群，不修改网络或主动发包。推送、打标签、发布及向外发送材料须有明确授权。
+
+## 按小节开发与交叉评审
+
+1. 先按规范手写预期和失败样例，再添加结构化测试与清单回归。不能用实现输出反填预期。
+2. 在仓库根目录执行 `moon tree --json`，核对除本地根模块外的依赖均来自 `registry`，版本与 [moon.mod](moon.mod) 一致。索引缺失时先执行 `moon update`。首次构建先运行 `moon check` 安装依赖。
+3. 执行 `moon fmt --check`，按 [README 的构建与验证](README.md#构建与验证)运行 Wasm、JS 的检查、构建和测试。改动 MoonBit 源码时先执行 `moon fmt`。用 `moon info --target js` 复核[根包](pkg.generated.mbti)与[清单包](manifest/pkg.generated.mbti)的公开接口，不手改生成文件。
+4. 两个后端分别核对 CLI 三项矩阵、单查和省略 `--complete` 的失败样例。修改判定逻辑时复核[外部离线对照](docs/comparison.md)，仅改源码不会触发独立对照工作流。涉及性能时分别执行 `moon bench . --target js --release` 和 `moon bench . --target wasm --release`，记录[基准](evaluate_bench_test.mbt)的样本与波动。
+5. 同步两份文档和开发日志。每个小节交给三位子智能体交叉评审。优化型评估成本与可维护性，审查型核对语义、接口与范围，独立验证型用干净副本或消费者复现。修复后复测并复核实际变更，再推进下一节。
+6. 提交前执行以下检查。确认暂存区包含两份文档的相关更新，逐项核对命令、路径、承诺的输出和版本。排除构建产物、缓存、个人路径与凭据。
+
+```sh
+git diff --cached --name-only
+git diff --cached -- README.md agent.md
+git diff --cached --check
+```
+
+## 发布与复验
+
+1. 明确授权和版本后，从干净副本检查版本、中文简介、[MIT 许可证](LICENSE)、依赖树和[三平台 CI](https://github.com/Dieci-Faust/Moon-Netpol/actions/workflows/ci.yml)。有 C 工具链时复测 Native 和本地 CLI 安装。
+2. 依次执行 `moon check`、`moon package --list --frozen`、`moon publish --dry-run`。在 moon 0.1.20261126 上，发布检查会新建解压目录，给 publish 加 `--frozen` 会阻止安装依赖。预检通过不代表已发布。
+3. 正式发布后，核对注册表索引、中文简介与压缩包校验值。在无 `moon.work` 的新模块按 [README 示例](README.md#安装库并运行示例)重新安装，检查直接与传递依赖的来源，验证示例及错误分支，再同步 README、本文和开发日志。
