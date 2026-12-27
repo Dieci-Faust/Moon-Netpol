@@ -31,4 +31,6 @@ GOBIN="$bin" go install github.com/np-guard/netpol-analyzer/cmd/netpolicy@v1.4.4
 node .github/scripts/compare.mjs "$bin/netpolicy"
 ```
 
-[独立工作流](https://github.com/Dieci-Faust/Moon-Netpol/actions/workflows/compare.yml)只在夹具、脚本或该工作流变更时随推送执行，也可手动运行。常规构建、测试和库消费均不依赖 Go。脚本使用 `eval --dirpath`、显式源和目的命名空间、`--fail`，遇到非零退出、裁决无法解析或与预期不符时中止。参考工具会为缺少状态的 Pod [填充地址](https://github.com/np-guard/netpol-analyzer/blob/v1.4.4/pkg/manifests/parser/k8sobj.go#L172-L195)，本对照不使用任何地址条件。
+[独立工作流](https://github.com/Dieci-Faust/Moon-Netpol/actions/workflows/compare.yml)只在夹具、脚本或该工作流变更时随推送执行，也可手动运行。常规构建、测试和库消费均不依赖 Go。脚本使用 `eval --dirpath`，显式传入两个命名空间。参考工具会为缺少状态的 Pod [填充地址](https://github.com/np-guard/netpol-analyzer/blob/v1.4.4/pkg/manifests/parser/k8sobj.go#L172-L195)，本对照不使用任何地址条件。
+
+v1.4.4 的[目录扫描器](https://github.com/np-guard/netpol-analyzer/blob/v1.4.4/pkg/manifests/fsscanner/manifests.go#L15-L32)在成功时返回非 nil 的空错误列表。[求值入口](https://github.com/np-guard/netpol-analyzer/blob/v1.4.4/pkg/cli/evaluate.go#L73-L94)启用 `--fail` 时会因此跳过对象加载。脚本保留默认诊断，参考程序标准错误有内容、任一程序退出异常、裁决无法解析或与预期不符时均中止。

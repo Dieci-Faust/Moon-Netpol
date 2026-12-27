@@ -1,6 +1,6 @@
 // Run from the module root after resolving dependencies. Each side sees the same file.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -40,10 +40,14 @@ const variants = new Set(scenarios.map(([, policies]) => policies.join("---\n"))
 assert.equal(variants.size, scenarios.length);
 const dir = mkdtempSync(join(tmpdir(), "moon-netpol-"));
 const input = join(dir, "policies.yaml");
-function run(command, args) {
-  const output = execFileSync(command, args, {
+function run(command, args, checkDiagnostics = false) {
+  const result = spawnSync(command, args, {
     encoding: "utf8", timeout: 30000, env: { ...process.env, KUBECONFIG: join(dir, "absent") },
-  }).trimEnd();
+  });
+  if (result.error) throw result.error;
+  assert.equal(result.status, 0, `${command}: ${result.stderr || result.stdout || result.signal}`);
+  if (checkDiagnostics) assert.equal(result.stderr.trim(), "");
+  const output = result.stdout.trimEnd();
   assert.doesNotMatch(output, /[\r\n]/);
   return output;
 }
@@ -63,9 +67,11 @@ try {
           "--frozen", "--", input, "--complete", src, dst, port]);
         assert.equal(output.split(" | ")[0], query + (want ? " ALLOW" : " DENY"), scenario);
         if (!localOnly) {
-          const result = run(reference, ["eval", "--dirpath", dir, "--fail", "--quiet",
+          // v1.4.4 --fail returns before inserting Pods even on an empty error list.
+          // Leave diagnostics enabled and reject any reference stderr instead.
+          const result = run(reference, ["eval", "--dirpath", dir,
             "--source-namespace", "demo", "-s", src, "--destination-namespace", "demo",
-            "-d", dst, "--protocol", "tcp", "-p", port]);
+            "-d", dst, "--protocol", "tcp", "-p", port], true);
           assert.equal(result, `demo/${src} => demo/${dst} over tcp/${port}: ${want}`, scenario);
         }
         count++;
