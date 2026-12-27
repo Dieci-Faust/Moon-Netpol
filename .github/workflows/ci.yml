@@ -99,8 +99,8 @@ jobs:
             moon check --target "$target" --deny-warn
             moon test --target "$target" --frozen --deny-warn
             moon run . --target "$target" --release --frozen --deny-warn > "_build/$target.txt"
+            diff -u expected.txt "_build/$target.txt"
           done
-          diff -u _build/wasm.txt _build/js.txt
           cat _build/wasm.txt
           moon info --target js
           git diff --exit-code -- '*.mbti'

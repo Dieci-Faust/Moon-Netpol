@@ -154,6 +154,35 @@ test "trace order, duplicates, packet identity and response shape" {
 }
 
 ///|
+test "labels, policy directions and trace outcomes follow reordered and repeated queries" {
+  let expected = @fs.read_file_to_string("expected.txt")
+  let snapshot = demo_snapshot()
+  let original = compare(snapshot, queries, rules)
+  assert_eq(original.map(row => row.render()).join("\n") + "\n", expected)
+  let lines = expected.split("\n").map(line => line.to_owned()).collect()
+  let order = [2, 0, 3, 1, 2]
+  let batch = order.map(i => queries[i])
+  let rows = compare(snapshot, batch, rules)
+  assert_eq(rows.map(row => row.render()), order.map(i => lines[i]))
+}
+
+///|
+test "reject traces for the same TCP tuple with different interface or table context" {
+  let batch = [queries[3]]
+  let original = packets(batch)
+  for
+    extra in [
+      "\"inIface\":\"demo0\"", "\"inIface\":\"other\"", "\"outIface\":\"other\"",
+      "\"tableIndex\":0",
+    ] {
+    let changed = original.replace_all(old="}", new=",\{extra}}")
+    let report = @engine.trace_batch(rules, "ipv4", changed)
+    assert_true(@json.parse(report) is { "traces": [_], .. })
+    ignore(@test.expect_error(() => decode(report, batch)))
+  }
+}
+
+///|
 test "Playgrounds preview confirms the two explicit changes in INPUT only" {
   let before = "*filter\n:INPUT DROP [0:0]\nCOMMIT\n"
   let raw = @engine.preview(before, rules, packets(queries), "ipv4")

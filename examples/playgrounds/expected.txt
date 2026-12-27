@@ -1,0 +1,4 @@
+web -> api TCP 443 | NetworkPolicy ALLOW (egress=ALLOW, ingress=ALLOW) | INPUT ACCEPT (ruleVerdict, line 3)
+web -> api TCP 80 | NetworkPolicy DENY (egress=ALLOW, ingress=DENY) | INPUT DROP (defaultPolicy, line 2)
+batch -> api TCP 443 | NetworkPolicy DENY (egress=DENY, ingress=ALLOW) | INPUT ACCEPT (ruleVerdict, line 3)
+web -> batch TCP 443 | NetworkPolicy ALLOW (egress=ALLOW, ingress=ALLOW) | INPUT UNKNOWN (missingInputInterface, line 4)

@@ -117,6 +117,7 @@ fn decode(raw : String, batch : Array[@netpol.Query]) -> Array[String] raise {
     guard trace
       is {
         "table": "filter",
+        "tableIndex"? : None,
         "entryChain": "INPUT",
         "packet": {
           "sourceIp": String(src),
@@ -124,6 +125,8 @@ fn decode(raw : String, batch : Array[@netpol.Query]) -> Array[String] raise {
           "protocol": "tcp",
           "sourcePort": 49152,
           "destinationPort": Number(port, ..),
+          "inIface": Null,
+          "outIface": Null,
           ..
         },
         ..
@@ -139,6 +142,7 @@ fn decode(raw : String, batch : Array[@netpol.Query]) -> Array[String] raise {
 
 ///|
 priv struct Row {
+  query : @netpol.Query
   decision : @netpol.Decision
   firewall : String
 }
@@ -155,7 +159,14 @@ fn compare(
   let decisions = @netpol.evaluate_many(snapshot, batch)
   let report = @engine.trace_batch(input, "ipv4", packets(batch))
   let firewall = decode(report, batch)
-  firewall.mapi((i, verdict) => { decision: decisions[i], firewall: verdict, })
+  guard decisions.length() == batch.length() else {
+    fail("mismatched NetworkPolicy decisions")
+  }
+  batch.mapi((i, query) => {
+    query,
+    decision: decisions[i],
+    firewall: firewall[i],
+  })
 }
 
 ///|
@@ -168,15 +179,18 @@ fn label(allowed : Bool) -> String {
 }
 
 ///|
+fn Row::render(self : Row) -> String {
+  let q = self.query
+  let d = self.decision
+  let policy = "\{label(d.allowed())} (egress=\{label(d.egress.allowed())}, ingress=\{label(d.ingress.allowed())})"
+  "\{q.source} -> \{q.destination} TCP \{q.port} | NetworkPolicy \{policy} | INPUT \{self.firewall}"
+}
+
+///|
 fn run() -> Unit raise {
   let rows = compare(demo_snapshot(), queries, rules)
-  for i, row in rows {
-    let q = queries[i]
-    let d = row.decision
-    let policy = "\{label(d.allowed())} (egress=\{label(d.egress.allowed())}, ingress=\{label(d.ingress.allowed())})"
-    println(
-      "\{q.source} -> \{q.destination} TCP \{q.port} | NetworkPolicy \{policy} | INPUT \{row.firewall}",
-    )
+  for row in rows {
+    println(row.render())
   }
 }
 

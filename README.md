@@ -151,7 +151,7 @@ false
 moon -C examples/playgrounds run . --target wasm
 ```
 
-示例通过 Mooncakes 调用 Moon-Netpol 0.1.0 的 `evaluate_many` 和 [Playgrounds 编辑器引擎 0.1.0](https://mooncakes.io/docs/Dieci-Faust/fwcheck_vscode) 的 `trace_batch`。同一组四项合成查询分别显示两列结果。例如 `batch → api TCP 443` 的 NetworkPolicy 出站拒绝，而演示用的 IPv4 `filter/INPUT` 规则允许。第四项 `web → batch TCP 443` 必须判断入接口是否为 `demo0`，未提供接口时追踪显示 `UNKNOWN`。同一批中若不同 Pod 共用一个示例 IP，程序会停止且不输出部分裁决。
+示例通过 Mooncakes 调用 Moon-Netpol 0.1.0 的 `evaluate_many` 和 [Playgrounds 编辑器引擎 0.1.0](https://mooncakes.io/docs/Dieci-Faust/fwcheck_vscode) 的 `trace_batch`。[四行预期输出](https://github.com/Dieci-Faust/Moon-Netpol/blob/main/examples/playgrounds/expected.txt)按输入顺序列出每项的源、目的、端口、源出站与目的入站裁决，以及 INPUT 追踪结果。例如 `batch → api TCP 443` 的 NetworkPolicy 出站拒绝，而演示用的 IPv4 `filter/INPUT` 规则允许。第四项 `web → batch TCP 443` 必须判断入接口是否为 `demo0`，未提供接口时追踪显示 `UNKNOWN`。同一批中若不同 Pod 共用一个示例 IP，程序会停止且不输出部分裁决。
 
 两列描述不同的策略输入，不能据此推断真实 Pod 网络路径。[示例源码、地址映射与手写预期](https://github.com/Dieci-Faust/Moon-Netpol/tree/main/examples/playgrounds)只随源码仓库提供，无需安装 VS Code。根库和 CLI 的依赖不变。
 
