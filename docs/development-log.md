@@ -1,5 +1,27 @@
 # 开发日志
 
+## 2026-12-29 · 第二轮外审与候选修订 #2
+
+报告对应的 61 文件源码包 SHA-256 为 `ae7bf2f7f7628f915a84d702946795167be16996e67a1e7f62a53c56a269d41f`。与[首个候选提交](https://github.com/Dieci-Faust/Moon-Netpol/commit/b02e1be5ed6387d97a2bcf98d8032faff1b94e9f)的 62 文件源码包逐项核对，差异为五份文档、moon.mod、主 CI 和新增的消费者脚本。两份包中的 MoonBit 实现相同。首个候选的[三平台构建](https://github.com/Dieci-Faust/Moon-Netpol/actions/runs/52654006946)及[离线对照](https://github.com/Dieci-Faust/Moon-Netpol/actions/runs/52654007006)均已通过，只证明该提交当时的验收范围。新增反例证实尚有漏检。
+
+| 条目 | 复现与处理 |
+|---|---|
+| D1 | 旧送审包仍为 0.1.0。b02e1be 已把候选版本设为 0.2.0。本次再增加候选版本和 README 首段与模块简介一致性检查。注入回退版本、简介不一致均被拒绝。安装示例和三处简介仍指向已发布版，正式发布时一并切换 |
+| D2 | 给 red/gate 加 `labels: {x: 1}` 后原本仍返回 ALLOW。现对所有策略和两个入口的 Namespace 元数据检查形状、键、值及资源作用域。旧入口不要求提供 Namespace 标签，投影前校验显式名称标签。策略标签合法与否影响解析，不用于选择 Pod |
+| D3 | 裸空的 endPort、ipBlock、namespaceSelector、matchExpressions 在特性检查前报 INVALID。显式空值、空列表和非空的不支持特性保留各自行为 |
+| D4 | 单个查询先校验两端身份，再查找对象。源对象缺失且目的名称非法时，两入口都指向非法目的名称。复用已验证的矩阵端点，不重复检查身份语法 |
+| D5 | 允许普通注解值 `"<<"` 与裸 `0123abc`、`0_abc` 等字符串。继续拒绝合并键和歧义数字。Go 把 `0_b_1` 键转为 `"1"`，而 MoonBit 可能保留原串。反过来，MoonBit 会把上游保留的字符串 `0x0x1bb` 和 `0o0o673` 读成 443。两种情况都不能静默裁决 |
+
+先写[回归预期](design.md)及 MoonBit 测试。首个候选叠加测试后，Wasm、JS 各 79 项中 8 项失败，修复后全部通过。报告的 C01–C26 分散在 [组合清单](../manifest/cluster_test.mbt)、[元数据和空值](../manifest/audit_test.mbt)、[标量](../manifest/manifest_test.mbt)、[结构化查询](../cluster_test.mbt)及 [CLI](../cmd/netpol/main_wbtest.mbt)中，多项输入合并在同一个测试中。
+
+- 优化复查确认矩阵复用已校验端点，未改变批次缓存。去除一条前导零分支对下划线的重复扫描。策略元数据校验仍有临时映射开销。未重测完整性能分布，后文的计时来自之前的候选。
+- 语义复核在独立副本把 19,227 个前导零标量分别用于标签键和端口，对照 sigs.k8s.io/yaml v1.6.0。Wasm、JS 都拒绝了 Go 改写的 2,323 个键，未见漏放的数字端口。这些是样本检查，不能证明所有 YAML 一致。
+- 独立验证在五文档单空间夹具上各运行 282 次 CLI，核对手算证据、失败位置与退出码，另注入 8 处错误，双端均检出。这些临时实验与仓库脚本有重叠，分开计数。
+- Windows x64、CI 固定 rc1。Wasm、JS、Native 严格检查、release 构建和 debug、release 各 79/79，每端另验 20 组进程级 CLI，安装 Native CLI 后核对跨空间查询。干净候选包覆盖点 793/809（98.02%），行覆盖 563/574（98.08%）。公开接口与 b02e1be 相同。
+- [仓内变异](../.github/scripts/mutations.mjs)从 28 扩展至 33 项，两端均全部检出，恢复后通过。[外部离线对照](comparison.md)新增 48 项，四组共 408 项。263 允许、145 拒绝，差异、未知、执行失败均为 0。错误分类及证据不计入外部对照。
+
+修订提交的远端验收结果按[议题 #2](https://github.com/Dieci-Faust/Moon-Netpol/issues/2)核对。尚未执行发布服务端预检、正式发布或发布后的注册表安装。未接入集群，未扩展 M3。
+
 ## 2026-12-29 · 0.2.0 候选复核 #2
 
 本轮以 [b72324e](https://github.com/Dieci-Faust/Moon-Netpol/commit/b72324e62385e6b8d0c1933415916b33a41f3dcd) 为基础，在独立候选分支检查 M2.1–M2.5。模块版本改为 0.2.0，尚未发布。README 首段、moon.mod 的中文简介及 GitHub 简介仍与已发布的 0.1.0 一致，另列候选特性与试用方式。正式发布时再同步跨命名空间简介、安装指令与注册表复验结果。未纳入双版比较或地址匹配。

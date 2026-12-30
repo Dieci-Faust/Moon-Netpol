@@ -12,6 +12,98 @@ fn parse_error(text : String) -> @policy.Problem raise {
 }
 
 ///|
+test "both profiles reject a bad destination before a missing source" {
+  let text = fixture().replace(old="name: demo", new="name: demo\n  labels: {}")
+  let old = @manifest.parse(text, complete=true)
+  let scoped = @manifest.parse_cluster(text, complete=true)
+  assert_true(
+    @test.expect_error(() => @policy.evaluate(old, "missing", "Bad", 443))
+    is Invalid("query.destination", _),
+  )
+  let query : @policy.ScopedQuery = {
+    source: { namespace_name: "demo", name: "missing", },
+    destination: { namespace_name: "demo", name: "Bad", },
+    port: 443,
+  }
+  assert_true(
+    @test.expect_error(() => @policy.evaluate_scoped(scoped, query))
+    is Invalid("query.destination.name", _),
+  )
+}
+
+///|
+test "quoted merge text is ordinary data but a plain merge key is unsupported" {
+  let text = fixture()
+  for note in ["\"<<\"", "'<<'", "<<"] {
+    let input = text.replace(
+      old="name: web",
+      new="name: web\n  annotations: {note: \{note}}",
+    )
+    let s = @manifest.parse(input, complete=true)
+    assert_true(@policy.evaluate(s, "web", "api", 443).allowed())
+  }
+  let merged = text.replace(old="role: web", new="<<: {role: web}")
+  assert_true(parse_error(merged) is Unsupported(_, _))
+  let quoted = text.replace(old="role: web", new="\"<<\": web")
+  assert_true(parse_error(quoted) is Invalid("doc[2].metadata.labels.<<", _))
+}
+
+///|
+test "leading zero identifiers retain their spelling in labels and selectors" {
+  let text = fixture()
+  for
+    token in [
+      "0123abc", "00abc", "0_abc", "0xzz", "0b2", "0o8", "0x1g", "0o-team",
+    ] {
+    let changed = text.replace(old="role: web", new="role: \{token}")
+    let one = @manifest.parse(changed, complete=true)
+    assert_false(@policy.evaluate(one, "web", "api", 443).allowed(), msg=token)
+    let both = changed.replace(old="role: web", new="role: \"\{token}\"")
+    assert_true(
+      @policy.evaluate(@manifest.parse(both, complete=true), "web", "api", 443).allowed(),
+      msg=token,
+    )
+    let cross = cross_text()
+      .replace(old="mark: \"\"", new="\{token}: seen")
+      .replace(old="role: client}}", new="\"\{token}\": seen}}")
+      .replace(old="port: 443", new="port: 80")
+    let data = @manifest.parse_cluster(cross, complete=true)
+    let decision = @policy.evaluate_scoped(data, cross_query())
+    assert_false(decision.egress.allowed(), msg=token)
+    assert_eq(decision.egress.selected[0].missed_rules, [PortMismatch(0)])
+  }
+}
+
+///|
+test "ambiguous leading zero scalars cannot change a selector or port" {
+  let input = fixture()
+  for
+    token in [
+      "0123", "00e3", "00.1e_2", "0x1b", "0X1B", "0_x_11", "0__b_-_1", "0b-1", "0b01",
+      "0o7", "0_o_7", "0x+1", "0x0x1bb", "0o0o673", "0x+1bb", "0_b_1",
+    ] {
+    assert_true(
+      parse_error(input.replace(old="role: web", new="\{token}: web"))
+      is Unsupported(_, _),
+      msg=token,
+    )
+    assert_true(
+      parse_error(input.replace(old="port: 443", new="port: \{token}"))
+      is Unsupported(_, _),
+      msg=token,
+    )
+  }
+  let ambiguous = cross_text()
+    .replace(old="mark: \"\"", new="0_b_1: seen")
+    .replace(old="role: client}}", new="\"1\": seen}}")
+    .replace(old="port: 443", new="port: 80")
+  assert_true(cluster_error(ambiguous) is Unsupported(_, _))
+  let correct = ambiguous.replace(old="0_b_1", new="\"1\"")
+  let data = @manifest.parse_cluster(correct, complete=true)
+  assert_false(@policy.evaluate_scoped(data, cross_query()).allowed())
+}
+
+///|
 test "invalid signs cannot become ordinary numeric ports" {
   let text = fixture()
   for n in ["++443", "++80", "++0_443", "\"++443\""] {

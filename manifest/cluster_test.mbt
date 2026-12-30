@@ -16,6 +16,11 @@ fn cross_query() -> @policy.ScopedQuery {
 }
 
 ///|
+fn blue_query() -> @policy.ScopedQuery {
+  { ..cross_query(), source: { namespace_name: "blue", name: "p", }, }
+}
+
+///|
 fn cluster_error(text : String) -> @policy.Problem raise {
   @test.expect_error(() => {
     @manifest.parse_cluster(text, complete=true).validate()
@@ -145,6 +150,7 @@ test "expression decoding rejects malformed values with the original requirement
       ("{key: zone, operator: DoesNotExist, values: [\"\"]}", "values"),
       ("{key: zone, operator: In, values: east}", "values"),
       ("{key: zone, operator: In, values: [east, 1]}", "values[1]"),
+      ("{key: zone, operator: In, values: [NULL]}", "values[0]"),
       ("{key: zone, operator: In, values: [false]}", "values[0]"),
       ("{key: zone, operator: In, values: [\"bad!\"]}", "values[0]"),
       ("{key: zone, operator: Bad}", "operator"),
@@ -169,6 +175,40 @@ test "expression decoding rejects malformed values with the original requirement
     ] {
     let s = @manifest.parse_cluster(replace_expr(expr), complete=true)
     assert_true(@policy.evaluate_scoped(s, cross_query()).allowed())
+  }
+  // The namespace name label always exists, even when absent from the YAML.
+  let numeric = text.replace(
+    old~,
+    new="namespaceSelector: {matchLabels: {12: east}}",
+  )
+  assert_true(cluster_error(numeric) is Invalid(_, _))
+  for
+    (input, red) in [
+      (numeric.replace(old="12: east", new="\"12\": east"), false),
+      (replace_expr("{key: zone, operator: In, values: [\"NULL\"]}"), false),
+      (
+        replace_expr(
+          "{key: kubernetes.io/metadata.name, operator: DoesNotExist}",
+        ),
+        false,
+      ),
+      (
+        replace_expr(
+          "{key: kubernetes.io/metadata.name, operator: NotIn, values: [blue]}",
+        ),
+        true,
+      ),
+    ] {
+    let s = @manifest.parse_cluster(input, complete=true)
+    let rows = @policy.evaluate_scoped_many(s, [cross_query(), blue_query()])
+    assert_eq(rows[0].allowed(), red)
+    assert_false(rows[1].allowed())
+    assert_eq(rows[1].ingress.selected[0].missed_rules, [PeerMismatch(0)])
+    if red {
+      assert_eq(rows[0].ingress.selected[0].matched_rules, [0])
+    } else {
+      assert_eq(rows[0].ingress.selected[0].missed_rules, [PeerMismatch(0)])
+    }
   }
 }
 
@@ -280,4 +320,214 @@ test "cluster envelope, omitted selectors, shape and direction failures" {
       is Unsupported(_, _),
     )
   }
+}
+
+///|
+test "null peer scope keeps the local client and raw policy positions" {
+  let input = cross_text().replace(
+    old="---\napiVersion: networking",
+    new="---\n---\napiVersion: networking",
+  )
+  let scoped = input.replace(
+    old="namespaceSelector: {matchLabels: {zone: east}}",
+    new="namespaceSelector: NULL",
+  )
+  let s = @manifest.parse_cluster(scoped, complete=true)
+  let rows = @policy.evaluate_scoped_many(s, [cross_query(), blue_query()])
+  assert_false(rows[0].allowed())
+  assert_eq(rows[0].egress.selected[0].location, "doc[8].spec")
+  assert_eq(rows[0].egress.selected[0].matched_rules, [0])
+  assert_eq(rows[0].ingress.selected[0].location, "doc[9].spec")
+  assert_eq(rows[0].ingress.selected[0].missed_rules, [PeerMismatch(0)])
+  assert_true(rows[1].allowed())
+
+  // Replacing the whole list with null removes the peer restriction.
+  let old = "from:\n    - namespaceSelector: NULL\n      podSelector: {matchLabels: {role: client}}"
+  fn from(value : String) -> String {
+    scoped.replace(old~, new="from: " + value)
+  }
+  let all = @manifest.parse_cluster(from("null"), complete=true)
+  assert_true(@policy.evaluate_scoped(all, cross_query()).allowed())
+  for value in ["[null]", "[{ipBlock: null}]"] {
+    assert_true(
+      cluster_error(from(value)) is Invalid("doc[9].spec.ingress[0].from[0]", _),
+    )
+  }
+  assert_true(
+    cluster_error(from("[{ipBlock: {}}]"))
+    is Unsupported("doc[9].spec.ingress[0].from[0].ipBlock", _),
+  )
+}
+
+///|
+test "null direction elements, omitted port constraints and target labels" {
+  let text = cross_text()
+  fn types(value : String) -> String {
+    text.replace(old="policyTypes: [Ingress]", new="policyTypes:" + value)
+  }
+  assert_true(
+    cluster_error(types(" [Ingress, null]"))
+    is Invalid("doc[8].spec.policyTypes[1]", _),
+  )
+  assert_true(cluster_error(types("")) is Invalid("doc[8].spec.policyTypes", _))
+  assert_true(
+    cluster_error(types(" []")) is Unsupported("doc[8].spec.policyTypes", _),
+  )
+  let q = cross_query()
+  let repeated = @manifest.parse_cluster(
+    types(" [Ingress, Ingress]"),
+    complete=true,
+  )
+  assert_true(@policy.evaluate_scoped(repeated, q).allowed())
+  fn ports(value : String) -> String {
+    text.replace_all(old="protocol: TCP\n      port: 443", new=value)
+  }
+  for
+    (fields, allow_http) in [
+      ("protocol: null\n      port: 443\n      endPort: null", false),
+      ("protocol: TCP\n      port: null", true),
+    ] {
+    let s = @manifest.parse_cluster(ports(fields), complete=true)
+    assert_true(@policy.evaluate_scoped(s, q).allowed())
+    assert_eq(
+      @policy.evaluate_scoped(s, { ..q, port: 80, }).allowed(),
+      allow_http,
+    )
+  }
+  assert_true(
+    cluster_error(ports("port: 443\n      endPort: 444"))
+    is Unsupported("doc[7].spec.egress[0].ports[0].endPort", _),
+  )
+
+  let bare = text.replace(
+    old="podSelector: {matchLabels: {role: client}}",
+    new="podSelector:\n    matchLabels:",
+  )
+  assert_true(
+    cluster_error(bare) is Invalid("doc[7].spec.podSelector.matchLabels", _),
+  )
+  let all = @manifest.parse_cluster(
+    bare.replace(old="matchLabels:\n", new="matchLabels: null\n"),
+    complete=true,
+  )
+  let other = {
+    ..q,
+    source: { namespace_name: "red", name: "q", },
+    destination: q.source,
+  }
+  let d = @policy.evaluate_scoped(all, other)
+  assert_false(d.allowed())
+  assert_eq(d.egress.selected[0].missed_rules, [PeerMismatch(0)])
+}
+
+///|
+test "Pod namespace and labels distinguish missing, invalid and valid nonmatches" {
+  let text = cross_text()
+  let old = "  namespace: red\n"
+  for value in ["null", "\"\""] {
+    assert_true(
+      cluster_error(text.replace(old~, new="  namespace: \{value}\n"))
+      is Invalid("doc[3].metadata.namespace", _),
+    )
+  }
+  assert_true(
+    cluster_error(text.replace(old~, new=""))
+    is Incomplete("doc[3].metadata.namespace", _),
+  )
+  fn labels(value : String) -> String {
+    text.replace(
+      old="labels: {role: client, mark: \"\"}",
+      new="labels:" + value,
+    )
+  }
+  for value in ["", " []"] {
+    assert_true(
+      cluster_error(labels(value)) is Invalid("doc[3].metadata.labels", _),
+    )
+  }
+  assert_true(
+    cluster_error(labels(" null")) is Incomplete("doc[3].metadata.labels", _),
+  )
+  assert_true(
+    cluster_error(labels(" {role: null}"))
+    is Unsupported("doc[3].metadata.labels.role", _),
+  )
+  for value in [" {}", " {role: \"null\"}", " {role: \"\"}"] {
+    let s = @manifest.parse_cluster(labels(value), complete=true)
+    let d = @policy.evaluate_scoped(s, cross_query())
+    assert_false(d.egress.isolated())
+    assert_false(d.allowed())
+    assert_eq(d.ingress.selected[0].missed_rules, [PeerMismatch(0)])
+  }
+}
+
+///|
+test "hostNetwork field collisions and anchors in ignored Pod annotations" {
+  let text = cross_text()
+  fn with_field(field : String) -> String {
+    text.replace(old="  containers:", new="  \{field}\n  containers:")
+  }
+  // In source-major order, only red/p may send to blue/q. It cannot send elsewhere.
+  let expected : ReadOnlyArray[Bool] = [
+    false, false, true, true, true, false, true, true, false, true, true, true,
+  ]
+  for field in ["hostNetwork: false", "hostNetwork: null"] {
+    let s = @manifest.parse_cluster(with_field(field), complete=true)
+    assert_eq(
+      @policy.evaluate_matrix(s, 443).map(c => c.decision.allowed()),
+      expected,
+    )
+  }
+  for
+    field in ["HostNetwork: false", "hostNetwork: false\n  HostNetwork: false"] {
+    assert_true(
+      cluster_error(with_field(field)) is Invalid("doc[3].spec.HostNetwork", _),
+    )
+  }
+  assert_true(
+    cluster_error(with_field("hostNetwork: true"))
+    is Unsupported("doc[3].spec.hostNetwork", _),
+  )
+  let anchor = text.replace(
+    old="  name: p",
+    new="  name: p\n  annotations: {note: &a value}",
+  )
+  assert_true(cluster_error(anchor) is Unsupported(_, _))
+}
+
+///|
+test "later edits cannot change earlier evidence or bypass batch and matrix checks" {
+  let s = @manifest.parse_cluster(cross_text(), complete=true)
+  let q = cross_query()
+  let queries = [q, blue_query(), { ..q, destination: q.source, }]
+  assert_true(
+    @test.expect_error(() => @policy.evaluate_scoped_many(s, queries))
+    is Unsupported("queries[2]", _),
+  )
+  let before = @policy.evaluate_scoped(s, q)
+  assert_true(before.allowed())
+  s.policies[1].ingress.unwrap().clear()
+  let after = @policy.evaluate_scoped(s, q)
+  assert_false(after.allowed())
+  assert_true(after.ingress.isolated())
+  assert_false(after.ingress.selected[0].has_rules())
+  assert_eq(before.ingress.selected[0].matched_rules, [0])
+  assert_true(before.allowed())
+
+  let empty : @policy.ClusterSnapshot = {
+    complete: true,
+    pods: [],
+    policies: [],
+    namespaces: [{ name: "demo", location: "demo", labels: None, }],
+  }
+  assert_true(
+    @test.expect_error(() => @policy.evaluate_matrix(empty, 443))
+    is Incomplete("demo.labels", _),
+  )
+  empty.namespaces[0] = { ..empty.namespaces[0], labels: Some({}), }
+  assert_true(@policy.evaluate_matrix(empty, 443).is_empty())
+  assert_true(
+    @test.expect_error(() => @policy.evaluate_matrix(empty, 0))
+    is Invalid("matrix.port", _),
+  )
 }

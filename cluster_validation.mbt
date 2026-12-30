@@ -34,12 +34,12 @@ fn NamespacedName::validate(
 }
 
 ///|
-fn resolve_namespace(
+/// The caller checks identity syntax before resolving references.
+fn lookup_namespace(
   index : Map[String, NamespaceIndex],
   id : NamespacedName,
   path : String,
 ) -> NamespaceIndex raise Problem {
-  id.validate(path)
   guard index.get(id.namespace_name) is Some(ns) else {
     raise Incomplete(
       "\{path}.namespace",
@@ -147,7 +147,8 @@ fn ClusterSnapshot::index(
     }
   }
   for pod in self.pods {
-    let ns = resolve_namespace(index, pod.id, pod.location)
+    pod.id.validate(pod.location)
+    let ns = lookup_namespace(index, pod.id, pod.location)
     if ns.pods.contains(pod.id.name) {
       raise Invalid(
         "\{pod.location}.name",
@@ -159,7 +160,8 @@ fn ClusterSnapshot::index(
   for policy in self.policies {
     let path = policy.location
     let meta = policy_metadata(path)
-    let ns = resolve_namespace(index, policy.id, meta)
+    policy.id.validate(meta)
+    let ns = lookup_namespace(index, policy.id, meta)
     if !insert_unique(ns.policies, policy.id.name, policy) {
       raise Invalid(
         "\{meta}.name",

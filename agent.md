@@ -39,14 +39,16 @@ M2 的 `LabelSelector.validate` 统一检查每项表达式。保留同键重复
 
 ### M2 复查重点
 
+- [第二轮外审](docs/development-log.md)针对较早的源码包。复验以候选提交为准。两条 YAML 路径都要验证显式填写的策略和 Namespace 元数据。旧入口不要求提供 Namespace 标签，投影前仍需拒绝非法标签和冲突的名称标签。裸空扩展字段先报形状错误，保留旧 `matchExpressions: []` 的分类。
+- 结构化查询先验证两个端点的语法再查找对象。`lookup_namespace` 只做查找，调用方要确保身份已校验。新增前导零标量时同时对照 YAML v2 与 MoonBit 的实际解析，保留 `0_b_1` 标签键和 `0x0x1bb` 端口的回归。单个实例不可替代数值形状检查。
 - 打包检查对照源码目录核验许可证、CLI、两份夹具、文档、MoonBit 源码和生成接口是否齐全，逐项检查内容。增加包目录或更换示例清单时同步维护 `check-consumer.py` 的必需文件与目录列表。
-- 在根目录运行 `moon package --list --frozen`，再运行 `python -X utf8 .github/scripts/check-consumer.py`（Unix 可用 `python3`）。脚本从包内 README 提取 MoonBit 调用，先核对注册表 0.1.0 的声明和旧调用，再仅把解压后的候选模块与调用方放进临时 workspace。检查实用版本与依赖来源、两端新旧示例。该步骤不能替代正式发布后的注册表安装。新版本发布时同步复核脚本中的基线和安装命令。
+- 在根目录运行 `moon package --list --frozen`，再运行 `python -X utf8 .github/scripts/check-consumer.py`（Unix 可用 `python3`）。脚本检查候选版本、README 首段与模块简介，从包内 README 提取 MoonBit 调用，先核对注册表 0.1.0 的声明和旧调用，再仅把解压后的候选模块与调用方放进临时 workspace。检查实际版本与依赖来源、两端新旧示例。该步骤不能替代正式发布后的注册表安装。新版本发布时同步复核脚本中的 BASELINE、CANDIDATE 和安装命令。
 - 覆盖率统计使用干净目录。若工作区内另有同一模块的解压副本及覆盖记录，`moon coverage analyze` 可能混入相同文件标识的其他记录。可在独立目录解压本次候选包，运行 `moon check` 后再采集，无需改动其他副本。
 - `parse_cluster` 保存缺失的标签，`ClusterSnapshot.validate` 和所有求值入口拒绝不完整的快照。每个 Namespace 和 Pod 必须有已知标签，未查询对象也检查。按命名空间索引，缓存键含完整身份并分方向。在单次调用之外不保留。矩阵只预解析一次各端点，逐格仍重算对端和端口。
 - 保留旧单空间夹具中省略 Namespace 标签的输入。它在旧入口有效，M2 矩阵必须拒绝。验证新模式请用 `fixtures/cross.yaml`，4 个 Pod 的有向矩阵每端口 12 格。最终独立审查与干净包结果见[开发日志](docs/development-log.md)。
 - 旧 `parse` 先拒绝扩展再投影。不要绕过这个检查。对照 [M2 清单测试](manifest/cluster_test.mbt) 保留 `1__2`、`1e_2` 和 `4_43` 的回归。两条 CLI 路径都应在全部结果成功后才打印。
 - [审计回归](manifest/audit_test.mbt)同时核对新旧入口。Guard 在事件层区分裸空节点、显式空值与引号字符串，按原始文档、映射键和列表下标恢复差异。只跳过空文档。不要将空值 peer 选择器转为 `{}`，不要把未知标签转为已知空集合。保留日期原串，依据见[设计文档](docs/design.md)。禁止大小写变体遮蔽所读的 metadata 字段或 Pod 的 hostNetwork，标签键仍区分大小写。
-- [表达式枚举](m2_expressions_test.mbt)与[矩阵上界](matrix_limits_wbtest.mbt)随根模块测试执行。运行 `node .github/scripts/mutations.mjs` 在隔离副本验证 Wasm、JS 各 28 项变异。只认指定测试的目标断言失败，编译错误、过滤不到测试或靶点消失均视为脚本失败。更改源码时同步检查靶点唯一性。
+- [表达式枚举](m2_expressions_test.mbt)与[矩阵上界](matrix_limits_wbtest.mbt)随根模块测试执行。运行 `node .github/scripts/mutations.mjs` 在隔离副本验证 Wasm、JS 各 33 项变异。只认指定测试的目标断言失败，编译错误、过滤不到测试或靶点消失均视为脚本失败。更改源码时同步检查靶点唯一性。
 - 以 CI 的 `1.0.0-rc1+3c0520448` 复核格式及 `.mbti`。rc3 更改生成文件首行，不能据此认定接口变化。运行 `moon coverage analyze -- -f full_summary` 取覆盖点，`moon coverage analyze -- -f cobertura -o _build/coverage.xml` 取行覆盖率。保持 M1 和 M2 各自的基准口径，跟踪 M1 Wasm 耗时波动。
 
 ## Playgrounds 示例的边界
@@ -61,7 +63,7 @@ M2 的 `LabelSelector.validate` 统一检查每项表达式。保留同键重复
 1. 先按规范手写预期和失败样例，再添加结构化测试与清单回归。不能用实现输出反填预期。
 2. 在仓库根目录执行 `moon tree --json`，核对除本地根模块外的依赖均来自 `registry`，版本与 [moon.mod](moon.mod) 一致。索引缺失时先执行 `moon update`。首次构建先运行 `moon check` 安装依赖。
 3. 执行 `moon fmt --check`，按 [README 的构建与验证](README.md#构建与验证)运行 Wasm、JS 的检查、构建和测试。改动 MoonBit 源码时先执行 `moon fmt`。用 `moon info --target js` 复核[根包](pkg.generated.mbti)与[清单包](manifest/pkg.generated.mbti)的公开接口，不手改生成文件。
-4. 两个后端分别核对旧 CLI 三项矩阵、单查和省略 `--complete` 的失败样例。用 fixtures/cross.yaml 核对 12 格矩阵、同名 Pod、批量末项错误和单行诊断。源码、脚本、夹具等变更已配置在 push 和 pull_request 触发[外部离线对照](docs/comparison.md)，三组分别为 72、192、96 项。性能复验分别执行 `moon bench . --target js --release --frozen --no-parallelize` 和对应的 wasm 命令，记录样本与波动，包含[完整矩阵](matrix_bench_test.mbt)。
+4. 两个后端分别核对旧 CLI 三项矩阵、单查和省略 `--complete` 的失败样例。用 fixtures/cross.yaml 核对 12 格矩阵、同名 Pod、批量末项错误和单行诊断。源码、脚本、夹具等变更已配置在 push 和 pull_request 触发[外部离线对照](docs/comparison.md)，四组分别为 72、192、96、48 项。性能复验分别执行 `moon bench . --target js --release --frozen --no-parallelize` 和对应的 wasm 命令，记录样本与波动，包含[完整矩阵](matrix_bench_test.mbt)。
 5. 核对上述五份文档。每个小节交给三位子智能体交叉评审。优化型评估成本与可维护性，审查型核对语义、接口与范围，独立验证型用干净副本或消费者复现。修复后复测并复核实际变更，再推进下一节。
 6. 提交前执行以下检查。确认暂存区包含两份文档的相关更新，逐项核对命令、路径、承诺的输出和版本。排除构建产物、缓存、个人路径与凭据。
 

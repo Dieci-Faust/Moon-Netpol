@@ -88,7 +88,7 @@ fn ScopedBatch::endpoint(
   id : NamespacedName,
   path : String,
 ) -> Endpoint raise Problem {
-  let ns = resolve_namespace(self.index, id, path)
+  let ns = lookup_namespace(self.index, id, path)
   guard ns.pods.get(id.name) is Some(labels) else {
     raise Incomplete(path, "missing Pod '\{id.qualified()}'")
   }
@@ -134,8 +134,13 @@ fn ScopedBatch::decide(
   guard port >= 1 && port <= 65535 else {
     raise Invalid("\{path}.port", "expected a port in 1..65535")
   }
-  let src = self.endpoint(source, "\{path}.source")
-  let dst = self.endpoint(destination, "\{path}.destination")
+  // Like Query::validate, reject syntax errors before looking up either Pod.
+  let src_path = "\{path}.source"
+  let dst_path = "\{path}.destination"
+  source.validate(src_path)
+  destination.validate(dst_path)
+  let src = self.endpoint(source, src_path)
+  let dst = self.endpoint(destination, dst_path)
   guard source != destination else {
     raise Unsupported(path, "self traffic is outside this model")
   }

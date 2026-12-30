@@ -143,6 +143,22 @@ try {
     ["date-label", [...dated, datedOut, incoming], "DD DD AD DD DD"],
   ].map(([name, objects, expected]) => [name, objects, expected + " AA AA AA AA AA AA AA"]);
   compare([], audit, crossPairs, 96, 63);
+  const tagged = out.replace("  name: gate", "  name: gate\n  labels: {role: api}");
+  const annotated = resources[2].replace("  name: p", '  name: p\n  annotations: {note: "<<"}');
+  assert.notEqual(tagged, out);
+  assert.notEqual(annotated, resources[2]);
+  const strings = [
+    ["digit-role", "role: client", "role: 0123abc", 'role: "0123abc"', "DD DD DD DD DD"],
+    ["digit-mark", 'mark: ""', "mark: 0_abc", 'mark: "0_abc"', "DD DD AD DD DD"],
+  ].map(([name, before, after, condition, expected]) => {
+    const objects = resources.slice();
+    objects[2] = annotated.replace(before, after);
+    const policy = tagged.replace("role: client", condition);
+    assert.notEqual(objects[2], annotated);
+    assert.notEqual(policy, tagged);
+    return [name, [...objects, policy, incoming], expected + " AA AA AA AA AA AA AA"];
+  });
+  compare([], strings, crossPairs, 48, 29);
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

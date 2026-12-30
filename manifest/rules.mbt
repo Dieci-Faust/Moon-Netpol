@@ -50,13 +50,29 @@ fn requirement(
 }
 
 ///|
+/// Classify a bare field before rejecting unsupported features. Explicit
+/// null still means absent, and nonempty extensions keep their old errors.
+fn extension_present(
+  fields : Map[String, @yaml.Yaml],
+  key : String,
+  path : String,
+) -> Bool raise @policy.Problem {
+  match optional_field(fields, key) {
+    None => false
+    Some(BadValue) =>
+      raise @policy.Invalid("\{path}.\{key}", "missing field value")
+    Some(_) => true
+  }
+}
+
+///|
 fn selector(
   node : @yaml.Yaml,
   path : String,
   legacy~ : Bool,
 ) -> @policy.LabelSelector raise @policy.Problem {
   let fields = mapping(node, path)
-  if legacy && optional_field(fields, "matchExpressions") is Some(_) {
+  if legacy && extension_present(fields, "matchExpressions", path) {
     raise @policy.Unsupported(
       "\{path}.matchExpressions",
       "only matchLabels is modeled",
@@ -87,7 +103,8 @@ fn peer(
   legacy~ : Bool,
 ) -> @policy.Peer raise @policy.Problem {
   let fields = mapping(node, path)
-  let has_ns = optional_field(fields, "namespaceSelector") is Some(_)
+  let has_ns = extension_present(fields, "namespaceSelector", path)
+  let has_ip = extension_present(fields, "ipBlock", path)
   let has_pod = optional_field(fields, "podSelector") is Some(_)
   if legacy && has_ns {
     raise @policy.Unsupported(
@@ -95,7 +112,7 @@ fn peer(
       "only same-namespace podSelector is modeled",
     )
   }
-  if optional_field(fields, "ipBlock") is Some(_) {
+  if has_ip {
     if !legacy && (has_ns || has_pod) {
       raise @policy.Invalid(
         "\{path}.ipBlock",
@@ -140,7 +157,7 @@ fn named_port(name : String) -> Bool {
 ///|
 fn port(node : @yaml.Yaml, path : String) -> @policy.Port raise @policy.Problem {
   let fields = mapping(node, path)
-  if optional_field(fields, "endPort") is Some(_) {
+  if extension_present(fields, "endPort", path) {
     raise @policy.Unsupported("\{path}.endPort", "port ranges are not modeled")
   }
   check_fields(fields, ["protocol", "port", "endPort"], path)

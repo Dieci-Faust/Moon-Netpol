@@ -80,6 +80,8 @@ moon run cmd/netpol --target wasm -- fixtures/policies.yaml --complete
 
 省略查询参数时，CLI 对[示例清单](fixtures/policies.yaml)执行以下三项固定查询。使用自己的文件时，请在 `--complete` 后依次指定源 Pod、目的 Pod 和 TCP 目的端口。
 
+CLI 的端口参数只接受 ASCII 十进制数字，范围为 1–65535。`0443` 按 443 处理，`4_43`、`+443`、`0x1bb` 均返回 INVALID。清单里的 YAML 数字另有[输入约定](#源码版的-yaml-输入边界)。
+
 | 查询 | 源出站 | 目的入站 | 最终结果 |
 |---|---|---|---|
 | web → api TCP 443 | 未隔离 | `allow-web-to-api` 的规则 0 命中 | ALLOW |
@@ -213,7 +215,7 @@ moon -C examples/playgrounds run . --target wasm
 
 ## 支持范围
 
-以 Kubernetes v1.34.0 的 `networking.k8s.io/v1` 为基准，假定 CNI 执行标准策略。只校验模型使用的字段，完整的 Kubernetes API 校验仍由 API Server 负责。下表为 0.1.0 和旧调用方式。使用 M2 时，对象和选择器按上面的源码版说明处理，方向、端口和规则语义不变。
+以 Kubernetes v1.34.0 的 `networking.k8s.io/v1` 为基准，假定 CNI 执行标准策略。工具校验模型所需的字段和下述元数据，完整的 Kubernetes API 校验仍由 API Server 负责。下表为 0.1.0 和旧调用方式。使用 M2 时，对象和选择器按上面的源码版说明处理，方向、端口和规则语义不变。
 
 | 条件 | 当前行为 |
 |---|---|
@@ -223,13 +225,15 @@ moon -C examples/playgrounds run . --target wasm
 | 方向规则 | `policyTypes` 已声明 Ingress 时，省略 `ingress` 或写 `ingress: []` 都不会授予入站许可。`ingress: [{}]` 则允许所有入站对端和端口。出站同理 |
 | 单条规则 | 省略对端或端口字段，或显式写空列表（如 `from: []`、`ports: []`），对应条件不限。只有键名的 `ports:` 无效 |
 
-单空间的 `parse` 仍拒绝多空间、实际使用的 `namespaceSelector` 和 `matchExpressions`。两种入口均不支持 `ipBlock`、`endPort`、命名端口、其他协议、Pod 自身通信和 `hostNetwork: true`。遇到无法解释的策略会停止分析整个清单。
+候选版本的单空间 `parse` 仍拒绝多空间及非空值的 `namespaceSelector`、`matchExpressions`。例如 `matchExpressions: null` 视为省略，`matchExpressions: []` 在旧入口返回 UNSUPPORTED，在 `parse_cluster` 中表示没有表达式约束。两种入口均不支持 `ipBlock`、`endPort`、命名端口、其他协议、Pod 自身通信和 `hostNetwork: true`。遇到无法解释的策略会停止分析整个清单。
 
 ### 源码版的 YAML 输入边界
 
 两种入口都跳过仅有分隔符或注释的空文档。证据仍按原始文档编号。只有空文档时返回 INCOMPLETE。根节点写成 `null`、空字符串或数组均为 INVALID。请使用规范的字段名和字符串键，避免同时写 `labels` 与 `Labels` 或将 `hostNetwork` 写成 `HostNetwork`。标签键本身区分大小写。
 
-显式空值可写成 `null`、`Null`、`NULL` 或 `~`。只有键而未填写值的 `ports:` 等形式仍会报错。
+两个入口都检查 Pod、Namespace 和 NetworkPolicy 显式提供的 `metadata.labels`。数组、数字值、非法的键或值会使整份清单失败，即使出错的策略没有选中查询端点。策略自己的标签可省略，不参与 Pod 选择。Namespace 属于集群级对象，不能填写 `metadata.namespace`，旧入口仍允许省略 Namespace 标签。
+
+显式空值可写成 `null`、`Null`、`NULL` 或 `~`。只写键而不填值的 `ports:`、`endPort:`、`ipBlock:`、`namespaceSelector:` 和 `matchExpressions:` 均为 INVALID。
 
 | 输入 | 含义 |
 |---|---|
@@ -238,9 +242,9 @@ moon -C examples/playgrounds run . --target wasm
 | 策略的 `podSelector: null` | 选择本命名空间所有 Pod |
 | peer 中的选择器为空值 | 视为缺席。至少要有一个非空值选择器。只有 `podSelector: {}` 时仍限本空间，`namespaceSelector: {}` 才能选择全部空间 |
 | `matchLabels`、`matchExpressions` 或 `values` 为空值 | 按省略处理。`In`、`NotIn` 仍要求非空列表 |
-| `metadata.labels: null` | 标签未知。确认没有标签时写 `labels: {}`。单个标签值不接受空值，空字符串请写 `""` |
+| `metadata.labels: null` | 等同省略。需要标签时返回 INCOMPLETE，确认没有标签时写 `labels: {}`。单个标签值为显式空值时返回 UNSUPPORTED，空字符串请写 `""` |
 
-数值限制是本工具的输入约定。TCP 端口推荐写 `443`，也可写 `4_43`。`0443`、`+443`、`0x1bb` 返回 UNSUPPORTED（3）。`443.0`、`"443"`、`++443`、`1__2`、`1e_2` 返回 INVALID（2）。数字形式的标签键和值请加引号。日期标签 `2024-01-01` 保留原字符串，带冒号的日期时间不符合标签语法。见[输入回归](manifest/audit_test.mbt)。
+数值限制是本工具的输入约定。TCP 端口推荐写 `443`，也可写 `4_43`。`0443`、`+443`、`0x1bb` 返回 UNSUPPORTED（3）。`443.0`、`"443"`、`++443`、`1__2`、`1e_2` 返回 INVALID（2）。数字或布尔形式的标签键和值请加引号。`0123abc`、`0_abc` 和日期标签 `2024-01-01` 保留原字符串，带冒号的日期时间不符合标签语法。注解值 `"<<"` 是普通文本，裸合并键 `<<:` 仍不支持。见[输入回归](manifest/audit_test.mbt)。
 
 **YAML 格式** 使用 UTF-8 多文档 YAML，可带一个文件开头的 BOM。建议使用 LF 或 CRLF。易歧义的字符串请加引号。解析器限制锚点、别名、标签标记、合并键、歧义标量和超过 64 层的嵌套。原始 U+0085、U+2028、U+2029 返回 UNSUPPORTED，非法原始控制字符和 `++443` 这样的端口返回 INVALID。详见[清单测试](manifest/manifest_test.mbt)。
 
@@ -268,7 +272,7 @@ moon install ./cmd/netpol --bin ./_build/bin
 
 0.1.0 发布时，Wasm、JS 和 Windows Native 各通过 37 项测试。[判定矩阵](matrix_test.mbt)覆盖 512 组组合。[独立离线对照](docs/comparison.md)中，72 项最终裁决均与手写预期和 netpol-analyzer v1.4.4 一致。对照范围限于双方支持的合成清单，未进行集群或 CNI 实测。
 
-M2 本地验证中，三个后端各通过 64 项测试。[独立小域模型](m2_model_test.mbt)核对 3,072 次双侧证据与裁决，[表达式真值表](m2_expressions_test.mbt)覆盖 2,304 组组合。[外部离线对照](docs/comparison.md)保留原有 72 项，另有跨空间 192 项及 YAML 输入 96 项，均与手算和参考工具的最终裁决一致。[开发日志](docs/development-log.md)列出覆盖率、性能、已修复的反例和未测范围。
+M2 本地验证中，三个后端各通过 79 项测试。[独立小域模型](m2_model_test.mbt)核对 3,072 次双侧证据与裁决，[表达式真值表](m2_expressions_test.mbt)覆盖 2,304 组组合。[外部离线对照](docs/comparison.md)保留原有 72 项，另有跨空间 192 项及两轮 YAML 输入 96、48 项，共 408 项，均与手算和参考工具的最终裁决一致。[开发日志](docs/development-log.md)列出覆盖率、性能、已修复的反例和未测范围。
 
 ## 项目资料
 

@@ -78,6 +78,44 @@ test "CLI batch errors never return rows and retain failure categories" {
 }
 
 ///|
+test "CLI decimal ports and mixed syntax errors are checked before lookup" {
+  fn invalid(args : Array[String], path : String) -> Unit raise {
+    try run(args) catch {
+      Invalid(at, _) => assert_eq(at, path)
+      problem => raise problem
+    } noraise {
+      _ => fail("expected invalid argument")
+    }
+  }
+  let old = "fixtures/policies.yaml"
+  let cross = "fixtures/cross.yaml"
+  assert_true(
+    run([old, "--complete", "web", "api", "0443"]).has_prefix(
+      "web -> api TCP 443 ALLOW",
+    ),
+  )
+  assert_eq(
+    run([cross, "--complete", "--matrix", "0443"]),
+    run([cross, "--complete", "--matrix", "443"]),
+  )
+  for token in ["4_43", "+443", "0x1bb", "４４３"] {
+    invalid([old, "--complete", "web", "api", token], "PORT")
+    invalid([cross, "--complete", "--matrix", token], "matrix.port")
+  }
+  invalid(
+    [old, "--complete", "missing", "Bad", "443"],
+    "queries[0].destination",
+  )
+  invalid(
+    [
+      cross, "--complete", "--batch", "red/p", "blue/q", "443", "red/missing", "red/Bad",
+      "443",
+    ],
+    "queries[1].destination.name",
+  )
+}
+
+///|
 test "legacy default matrix, single lookup and argument errors" {
   let path = "fixtures/policies.yaml"
   let rows = run([path, "--complete"]).split("\n").to_array()

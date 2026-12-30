@@ -9,6 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 LIB = "Dieci-Faust/moon_netpol"
 BASELINE = "0.1.0"
+CANDIDATE = "0.2.0"
 DEPENDENCIES = {
     "Dieci-Faust/moon_fwcheck": "0.3.0",
     "moonbit-community/yaml": "0.0.10",
@@ -65,6 +66,10 @@ def example(folder, package, code, expected):
 def verify(work):
     manifest = (ROOT / "moon.mod").read_text(encoding="utf-8")
     version = re.search(r'^version = "([^"]+)"', manifest, re.M).group(1)
+    require(version == CANDIDATE, f"Expected {CANDIDATE}, found {version}")
+    description = re.search(r'^description = "([^"]+)"', manifest, re.M).group(1)
+    opening = (ROOT / "README.md").read_text(encoding="utf-8").split("\n\n", 2)[1]
+    require(opening == description, "README opening differs from moon.mod description")
     archive = ROOT / "_build" / "publish" / f"Dieci-Faust-moon_netpol-{version}.zip"
     candidate = work / "candidate"
     with zipfile.ZipFile(archive) as bundle:

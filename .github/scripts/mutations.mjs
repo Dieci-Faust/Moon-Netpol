@@ -62,6 +62,22 @@ const groups = [
     ["null-namespace-wildcard", "manifest/rules.mbt", 'namespace_selector: optional("namespaceSelector")',
       'namespace_selector: if fields.get("namespaceSelector") is Some(Null) { Some(@policy.LabelSelector::new()) } else { optional("namespaceSelector") }'],
   ]],
+  ["manifest/audit_test.mbt", "both profiles validate metadata even when labels do not select anything", validationFailure, [
+    ["skip-policy-labels", "manifest/parse.mbt", "ignore(known_labels())", "()"],
+  ]],
+  ["manifest/audit_test.mbt", "cluster-scoped Namespace metadata is checked before legacy projection", validationFailure, [
+    ["skip-legacy-namespace", "manifest/parse.mbt", 'if meta.contains("namespace")', 'if !legacy && meta.contains("namespace")'],
+  ]],
+  ["manifest/audit_test.mbt", "bare extensions are invalid before unsupported checks in both profiles", / FAILED: doc\[4\]\.spec\.ingress\[0\]\.ports\[0\]\.endPort/, [
+    ["bare-extension", "manifest/rules.mbt", "Some(BadValue) =>", 'Some(BadValue) if key != "endPort" =>'],
+  ]],
+  ["cluster_test.mbt", "query syntax precedes lookup of either endpoint", / FAILED: query syntax: destination.namespace/, [
+    ["lookup-before-syntax", "cluster_policy.mbt", "destination.validate(dst_path)\n  let src = self.endpoint(source, src_path)",
+      "let src = self.endpoint(source, src_path)\n  destination.validate(dst_path)"],
+  ]],
+  ["manifest/manifest_test.mbt", "ambiguous leading zero scalars cannot change a selector or port", / FAILED: 0x\+1/, [
+    ["nested-numeric-prefix", "manifest/yaml.mbt", "prefix is ('x' | 'o')", "prefix == 'o'"],
+  ]],
 ];
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -136,8 +152,8 @@ try {
     }
     test(file, name);
   }
-  assert.equal(seen.size, 28);
-  console.log("28/28 mutations detected on each target, clean baselines restored");
+  assert.equal(seen.size, 33);
+  console.log("33/33 mutations detected on each target, clean baselines restored");
 } finally {
   assert.equal(dirname(resolve(dir)), parent);
   assert.match(basename(dir), /^moon-netpol-mutations-[A-Za-z0-9]{6}$/);

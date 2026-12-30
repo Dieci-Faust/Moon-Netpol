@@ -55,6 +55,14 @@ fn Guard::restore(
 }
 
 ///|
+fn decimal_shape(plain : String) -> Bool {
+  lexmatch plain {
+    re"^[0-9]+(\.[0-9]*)?([eE][+\-]?[0-9]+)?$" => true
+    _ => false
+  }
+}
+
+///|
 /// Kubernetes' YAML v2 resolver removes all underscores before parsing
 /// numbers. yaml 0.0.10 can instead keep e.g. 1__2 or 1e_2 as a string.
 /// Ordinary decimal digit separators (4_43) already agree on both sides.
@@ -64,11 +72,31 @@ fn ambiguous_number(value : String) -> Bool {
   }
   lexmatch value {
     re"^[0-9]+(_[0-9]+)*$" => false
+    _ => decimal_shape(value.replace_all(old="_", new=""))
+  }
+}
+
+///|
+/// YAML v2 removes underscores before number resolution. Check the whole
+/// token so that identifiers such as 0123abc stay strings. The MoonBit YAML
+/// loader also strips a lowercase prefix before parsing a signed integer,
+/// so a second prefix (0x0x1bb) can otherwise become TCP port 443.
+fn leading_zero_number(value : String) -> Bool {
+  let plain = value.replace_all(old="_", new="")
+  lexmatch plain {
+    re"^0[xX][0-9a-fA-F]+$" => true
+    re"^0[oO][0-7]+$" => true
+    re"^0(b[+\-]?|B)[01]+$" => true
     _ => {
-      let plain = value.replace_all(old="_", new="")
-      lexmatch plain {
-        re"^[0-9]+(\.[0-9]*)?([eE][+\-]?[0-9]+)?$" => true
+      guard value is ['0', prefix, .. digits] && prefix is ('x' | 'o') else {
+        return decimal_shape(plain)
+      }
+      try
+        @string.parse_int64(digits, radix=if prefix == 'x' { 16 } else { 8 })
+      catch {
         _ => false
+      } noraise {
+        _ => true
       }
     }
   }
@@ -108,7 +136,9 @@ impl @yaml.MarkedEventReceiver for Guard with fn on_event(self, event, mark) {
       advance()
     }
     Scalar(value~, style~, id~, tag~) => {
-      if id != 0 || tag is Some(_) || value == "<<" {
+      if id != 0 ||
+        tag is Some(_) ||
+        (style is Plain && self.stack.last() is Some(Key) && value == "<<") {
         stop("YAML anchors, tags and merge keys are unsupported")
       }
       if style is Plain {
@@ -123,11 +153,10 @@ impl @yaml.MarkedEventReceiver for Guard with fn on_event(self, event, mark) {
             )
           "yes" | "no" | "y" | "n" | "on" | "off" =>
             stop("quote ambiguous YAML boolean-like strings")
-          ['0', c, ..] if c.is_ascii_digit() ||
-            c == 'x' ||
-            c == 'o' ||
-            c == 'b' ||
-            c == '_' => stop("use decimal numbers without leading zeros")
+          ['0', c, ..] if c.is_ascii_digit() || c is ('x' | 'o' | 'b' | '_') =>
+            if leading_zero_number(value) {
+              stop("use decimal numbers without leading zeros")
+            }
           ['+', c, ..] if c.is_ascii_digit() =>
             stop("use unsigned decimal notation")
           _ if ambiguous_number(value) =>

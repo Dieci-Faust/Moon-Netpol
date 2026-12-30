@@ -174,6 +174,45 @@ test "peer intersection, list union, implicit namespace and both isolated sides"
 }
 
 ///|
+test "query syntax precedes lookup of either endpoint" {
+  let s = two_spaces()
+  let q = red_to_blue()
+  let missing = scoped_id("red", "missing")
+  let bad = scoped_id("Bad", "Bad")
+  for
+    (src, dst, port, field) in [
+      (bad, bad, 0, "port"),
+      (bad, bad, 443, "source.namespace"),
+      (scoped_id("red", "Bad"), bad, 443, "source.name"),
+      (missing, bad, 443, "destination.namespace"),
+      (
+        scoped_id("absent", "p"),
+        scoped_id("red", "Bad"),
+        443,
+        "destination.name",
+      ),
+    ] {
+    let invalid : @moon_netpol.ScopedQuery = {
+      source: src,
+      destination: dst,
+      port,
+    }
+    guard @test.expect_error(() => @moon_netpol.evaluate_scoped(s, invalid))
+      is Invalid(path, _) else {
+      fail("query syntax: \{field}")
+    }
+    assert_eq(path, "query.\{field}")
+    guard @test.expect_error(() => {
+        @moon_netpol.evaluate_scoped_many(s, [q, invalid])
+      })
+      is Invalid(at, _) else {
+      fail("batch syntax: \{field}")
+    }
+    assert_eq(at, "queries[1].\{field}")
+  }
+}
+
+///|
 test "scope errors, unselected invalid peers and last query failure" {
   let s = two_spaces()
   let q = red_to_blue()

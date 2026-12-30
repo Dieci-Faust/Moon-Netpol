@@ -109,18 +109,28 @@ fn decode(
         None => None
       }
     }
-    if kind == "Namespace" && !legacy {
+    if kind == "Namespace" {
       if meta.contains("namespace") {
         raise @policy.Invalid(
           "\{location}.namespace",
           "Namespace is cluster-scoped",
         )
       }
-      namespaces.push(@policy.Namespace::{
-        name,
-        labels: known_labels(),
-        location,
-      })
+      let labels = known_labels()
+      if legacy {
+        // The legacy projection drops Namespace metadata before validation.
+        let key = "kubernetes.io/metadata.name"
+        if labels is Some(values) &&
+          values.get(key) is Some(value) &&
+          value != name {
+          raise @policy.Invalid(
+            "\{location}.labels.\{key}",
+            "conflicting namespace name label",
+          )
+        }
+      } else {
+        namespaces.push(@policy.Namespace::{ name, labels, location, })
+      }
     } else if kind == "Pod" {
       if optional_field(obj, "spec") is Some(spec) {
         let pod_spec = mapping(spec, "\{path}.spec")
@@ -141,6 +151,8 @@ fn decode(
       }
       pods.push(@policy.ScopedPod::{ id, labels: known_labels(), location, })
     } else if kind == "NetworkPolicy" {
+      // Validate policy metadata even though only the spec selects Pods.
+      ignore(known_labels())
       policies.push(
         policy(id, required(obj, "spec", path), "\{path}.spec", legacy~),
       )

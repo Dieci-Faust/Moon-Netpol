@@ -379,3 +379,131 @@ test "ambiguous field names stop evaluation, label keys remain case sensitive" {
     ).allowed(),
   )
 }
+
+///|
+fn expect_invalid_in_both(text : String, path : String) -> Unit raise {
+  for problem in [parse_error(text), cluster_error(text)] {
+    guard problem is Invalid(at, _) else { fail(path) }
+    assert_eq(at, path)
+  }
+}
+
+///|
+test "both profiles validate metadata even when labels do not select anything" {
+  let sample = fixture()
+  for
+    (name, doc) in [
+      ("demo", 1),
+      ("allow-web-to-api", 5),
+      ("deny-batch-egress", 7),
+    ] {
+    let path = "doc[\{doc}].metadata.labels"
+    fn with_labels(value : String) -> String {
+      sample.replace(
+        old="name: \{name}",
+        new="name: \{name}\n  labels:" + value,
+      )
+    }
+    for
+      (value, suffix) in [
+        ("", ""),
+        (" []", ""),
+        (" {x: 1}", ".x"),
+        (" {x: true}", ".x"),
+        (" {bad!: ok}", ".bad!"),
+        (" {x: bad!}", ".x"),
+      ] {
+      expect_invalid_in_both(with_labels(value), path + suffix)
+    }
+    let bad = with_labels(" {x: null}")
+    for problem in [parse_error(bad), cluster_error(bad)] {
+      guard problem is Unsupported(at, _) else { fail(path) }
+      assert_eq(at, path + ".x")
+    }
+    for value in [" {}", " {x: 'y'}", " null", " Null", " NULL", " ~"] {
+      let text = with_labels(value)
+      let old = @manifest.parse(text, complete=true)
+      assert_true(@policy.evaluate(old, "web", "api", 443).allowed())
+      if doc != 1 {
+        let input = text.replace(
+          old="name: demo",
+          new="name: demo\n  labels: {}",
+        )
+        let data = @manifest.parse_cluster(input, complete=true)
+        assert_true(@policy.evaluate_matrix(data, 443)[1].decision.allowed())
+      }
+    }
+  }
+  expect_invalid_in_both(
+    sample.replace(
+      old="name: allow-web-to-api",
+      new="name: allow-web-to-api\n  Labels: {x: z}",
+    ),
+    "doc[5].metadata.Labels",
+  )
+  let cross = cross_text().replace(
+    old="name: gate",
+    new="name: gate\n  labels: {x: 1}",
+  )
+  assert_true(cluster_error(cross) is Invalid("doc[7].metadata.labels.x", _))
+}
+
+///|
+test "cluster-scoped Namespace metadata is checked before legacy projection" {
+  let text = fixture()
+  for value in ["", " null", " demo", " ''"] {
+    let input = text.replace(
+      old="name: demo",
+      new="name: demo\n  namespace:" + value,
+    )
+    expect_invalid_in_both(input, "doc[1].metadata.namespace")
+  }
+  let key = "kubernetes.io/metadata.name"
+  let named = text.replace(
+    old="name: demo",
+    new="name: demo\n  labels: {\{key}: demo}",
+  )
+  ignore(@manifest.parse(named, complete=true))
+  expect_invalid_in_both(
+    named.replace(old="\{key}: demo", new="\{key}: other"),
+    "doc[1].metadata.labels." + key,
+  )
+}
+
+///|
+test "bare extensions are invalid before unsupported checks in both profiles" {
+  let ingress = "ingress:\n- from:\n  - "
+  for
+    (spec, field) in [
+      ("ingress:\n- ports:\n  - endPort:", "ingress[0].ports[0].endPort"),
+      (ingress + "ipBlock:", "ingress[0].from[0].ipBlock"),
+      (ingress + "namespaceSelector:", "ingress[0].from[0].namespaceSelector"),
+      ("podSelector:\n  matchExpressions:", "podSelector.matchExpressions"),
+    ] {
+    let text = isolate_yaml("policyTypes: [Ingress]\n" + spec)
+    expect_invalid_in_both(text, "doc[4].spec." + field)
+  }
+}
+
+///|
+test "explicit null extensions stay absent and legacy still rejects expression lists" {
+  let sample = isolate_yaml(
+    "policyTypes: [Ingress]\npodSelector: {matchExpressions: null}\ningress:\n- from: [{podSelector: {}, namespaceSelector: null, ipBlock: null}]\n  ports: [{port: 80, endPort: null}]",
+  )
+  for spelling in ["null", "Null", "NULL", "~"] {
+    let text = sample.replace_all(old="null", new=spelling)
+    assert_true(
+      @policy.evaluate(@manifest.parse(text, complete=true), "q", "p", 80).allowed(),
+    )
+    assert_true(audit_decision(text).allowed())
+  }
+  let expressions = sample.replace(
+    old="matchExpressions: null",
+    new="matchExpressions: []",
+  )
+  assert_true(
+    parse_error(expressions)
+    is Unsupported("doc[4].spec.podSelector.matchExpressions", _),
+  )
+  assert_true(audit_decision(expressions).allowed())
+}

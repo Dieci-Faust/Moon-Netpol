@@ -1,5 +1,14 @@
 # 设计与手写验收表
 
+## 第二轮审计的回归预期
+
+按候选提交 b02e1be 核对送审清单。先固定以下预期，再改解析和查询。
+
+- D2　给任意 NetworkPolicy 或 Namespace 填写 `labels: []`、`labels: {x: 1}`、非法键或裸空字段，两条路径都应报 INVALID，不输出裁决。Namespace 不允许填写 `metadata.namespace`。旧入口仍接受未提供 Namespace 标签的单空间夹具，策略自身标签不影响选择。
+- D3　只有键而没有值的 `endPort:`、`ipBlock:`、`namespaceSelector:`、`matchExpressions:` 为 INVALID。显式 null 仍按省略处理。旧入口中 `matchExpressions: []` 保留 UNSUPPORTED。
+- D4　CLI 先拆分参数，检查 `namespace/name` 格式及端口数字。快照有效时，每个已构造的查询先检查端口范围，再依次检查源和目的身份的语法，最后依次查找对象。源 Pod 缺失与目的名 Bad 同时出现时，两条入口均报目的名称 INVALID。任一项失败，批次不返回已算出的行。
+- D5　夹具 web 的注解值写成 `"<<"` 不影响 443 许可。将 Pod 的角色和选择器一同改为 `0123abc` 仍允许，只改 Pod 则拒绝。裸合并键、真实进制数字、带前导零的数字及去掉下划线后形成这些数字的拼写仍拒绝。CLI 端口 `0443` 为十进制 443，YAML 中同样的拼写仍拒绝。
+
 ## 0.2.0 候选兼容性验收
 
 从源码目录确定包内必需文件。漏掉许可证、CLI 入口、示例清单、项目文档、源码、测试或公开接口时，打包检查应失败。包内每项需与本次候选内容一致，独立示例与构建缓存不随包分发。
@@ -40,6 +49,8 @@
 YAML 0.0.10 将裸空节点与小写 null 合并，还会将 Null 和 NULL 解码为字符串。第一遍处理事件，只为有差异的裸标量保留文档号及键、下标组成的路径。第二遍由公开加载器检查重复键，再按路径恢复差异。映射或数组结束时才推进上级位置，不按字符或字节偏移改写文本。每个修正节点最多经过 64 层。空文档跳过但计入编号，字段没有填写值时保留形状错误，显式空值仅在相应可选字段按省略处理。与某些 Kubernetes 解码路径相比，根空值和标签映射中单个空值的处理更严格。
 
 两条入口都在类型转换前检查歧义数字。[Kubernetes 使用的 YAML v2](https://github.com/kubernetes/kubernetes/blob/v1.34.0/vendor/go.yaml.in/yaml/v2/resolve.go#L150-L170) 解析前移除下划线，[映射键转换](https://github.com/kubernetes/kubernetes/blob/v1.34.0/vendor/sigs.k8s.io/yaml/yaml.go#L205-L236) 会将数字键转为字符串。裸 `1__2` 可能因此命中 `"12"`，而 MoonBit YAML 库可能保留原串。统一拒绝此类拼写，保留引号中的字面值和两端一致的十进制写法。
+
+前导零守卫检查去下划线后的数值形状，覆盖十进制、指数、八进制、十六进制以及 [YAML v2 的二进制补充分支](https://github.com/kubernetes/kubernetes/blob/v1.34.0/vendor/go.yaml.in/yaml/v2/resolve.go#L172-L186)。例如 `0_b_1` 可能被转成键 `"1"`。另检查 MoonBit YAML 0.0.10 去除小写前缀后的整数解析，防止 `0x0x1bb` 等字符串变成 443。只把未引用的映射键 `<<` 当作合并键，普通值仍按字段规则检查。
 
 `evaluate_scoped_many` 按输入三元组顺序产生只读裁决。矩阵以 64 位整数计算 n × (n − 1)，超出 Int32 数组长度时返回 Unsupported。按 Pod 顺序预解析端点，按源、目的顺序逐格生成 MatrixCell，跳过对角线。零个或一个 Pod 时矩阵为空，仍需校验快照和端口。只有完全成功才输出，内存占用随格数与每格保留的证据增长。不会自动拆批。
 
