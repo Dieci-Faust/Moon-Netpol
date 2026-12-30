@@ -1,6 +1,55 @@
-# 首轮设计与手写验收表
+# 设计与手写验收表
 
-## 先确定答案
+## 0.2.0 候选兼容性验收
+
+从源码目录确定包内必需文件。漏掉许可证、CLI 入口、示例清单、项目文档、源码、测试或公开接口时，打包检查应失败。包内每项需与本次候选内容一致，独立示例与构建缓存不随包分发。
+
+以注册表 0.1.0 的根包和 manifest 包为旧接口基准。原有结构体字段、错误变体、方法与函数签名必须保留。旧调用方先使用注册表版本，再只切换待测模块至候选包，原样运行 README 的单空间示例，预期均为 true、false、0。候选的跨空间示例用 cross.yaml，预期为 true、false、12。其余依赖只允许来自注册表。
+
+旧 CLI 仍用两条不带空间的 Pod 名称。旧三项查询与单查要保留完整输出，错误分别复核 INVALID/2、UNSUPPORTED/3、INCOMPLETE/4。新入口在末项失败时只能输出一行诊断。前述兼容要求不涵盖已经明确记录的 YAML 输入修正，空文档、显式空值及歧义字段另按下表验证。
+
+## M2 发布前复核的手算预期
+
+- 双空间夹具尾随空文档仍有 12 格，443 端口 8 项允许。第 7 份策略前插入空文档后，原两个策略的证据分别移至 doc[8] 和 doc[9]。只含空文档时信息不足。显式根标量不是资源，不能默默跳过。
+- 选中目的 Pod 的入站策略在 `ingress: null`、`ingress: ~`、空列表或省略时都隔离且不授权。空值对端列表、端口列表不加约束。协议空值默认 TCP，端口空值不限制 TCP 端口。空值 peer 选择器等同缺席，不能因此扩大到所有命名空间。只有键而未写值的 `ports:` 仍按原契约拒绝。
+- 显式空值拼写为 `null`、`Null`、`NULL`、`~`。对存在性条件，values 为空值与空列表等价，对 In/NotIn 缺值非法。标签集合为 null 时不证明已知为空，须提供 `{}` 才能证明。标签和表达式的单个值仍要求字符串。必需名称和 kind 不能为 null。引号内的 null 字样保留原值。
+- [sigs.k8s.io/yaml](https://github.com/kubernetes/kubernetes/blob/v1.34.0/vendor/sigs.k8s.io/yaml/yaml.go#L146-L168) 先解码到 interface{}。[yaml.v2 的解码分支](https://github.com/kubernetes/kubernetes/blob/v1.34.0/vendor/go.yaml.in/yaml/v2/decode.go#L470-L484) 将时间戳还原为输入原串。标签中的裸日期 2024-01-01 和引号日期应被同一选择器选中，若入站策略无规则则均拒绝。带冒号的时间串不是合法标签值。
+- 矩阵大小先按 64 位计算。46,341 个 Pod 有 2,147,441,940 格，46,342 个有 2,147,534,622 格，后者在分配前拒绝。单空间已知标签夹具的新旧入口应得到相同的裁决和逐项证据，策略名只差空间前缀。
+- 部分 Go 结构体解码器忽略字段大小写，而 Kubernetes 严格解码可以拒绝同一份输入。Pod 的 HostNetwork 或同一 metadata 中并存 labels 和 Labels 都不能用来推断许可。只检查模型读取的字段名，真正的标签键 role 与 Role 要按不同字符串处理。
+
+## M2 实施前约定
+
+按[路线图](../ROADMAP.md)逐段交付。先固定[手算表](m2-oracle.md)，再实现身份索引、双向选择、表达式、清单与批量入口，最后独立比对。旧结构体字面量、错误类别、单空间清单与输出都保留。新快照用一项显式声明承诺涵盖所有相关 Pod 和所列命名空间的全部策略。每个空间都要有对象，全部 Namespace 和 Pod 均要提供已知标签。缺失对象或未知集合一律停止，已知空集合不等于未知。采用比逐查询推断更保守的整批约束。
+
+核对 [NetworkPolicyPeer](https://github.com/kubernetes/api/blob/v0.34.0/networking/v1/types.go#L191-L216) 和 [peer 校验](https://github.com/kubernetes/kubernetes/blob/v1.34.0/pkg/apis/networking/validation/validation.go#L107-L134)。未提供 namespaceSelector 且提供 podSelector 时仅限策略所在空间，两者都省略的 peer 非法。按 [Namespace 默认值](https://github.com/kubernetes/kubernetes/blob/v1.34.0/pkg/apis/core/v1/defaults.go#L329-L342) 为已知标签补充 kubernetes.io/metadata.name，冲突视为输入矛盾，不改原映射。按 [LabelSelector 校验](https://github.com/kubernetes/apimachinery/blob/v0.34.0/pkg/apis/meta/v1/validation/validation.go#L62-L101) 检查每项，再按 [Requirement.Matches](https://github.com/kubernetes/apimachinery/blob/v0.34.0/pkg/labels/selector.go#L235-L263) 求交。标签已知时缺键满足 NotIn 和 DoesNotExist。
+
+当 red 的 labels 为 {} 时，命名空间条件 kubernetes.io/metadata.name In [red] 成立，DoesNotExist 不成立。labels 缺失时两种查询均为 INCOMPLETE。将该名称标签伪填为 blue 则 INVALID。
+
+### M2 索引与证据
+
+用命名空间名索引标签、Pod 表和策略表。表内按资源名称去重，策略按插入顺序遍历。仅在系统名称标签缺失时复制 Namespace 标签。同一批内按完整 Pod 身份分别缓存出站、入站的选中策略，端口和对端逐次匹配。新旧接口共用 TCP 判断和规则级证据，策略位置加方向及规则下标定位到 YAML。未命中原因区分对端、端口、两者，不追踪单个子表达式。
+
+### M2 表达式审查补充
+
+对无 k、k 为空串、k=x 三种情况，In [z,x] 仅最后一种命中，NotIn [z,x] 仅前两种命中。同键 Exists 和 DoesNotExist 求交时三种均不命中。保留每项要求和原下标，查找 values 时检查整个成员集合。
+
+### M2 清单、批量与矩阵
+
+`parse_cluster` 与旧入口共用文档和规则解码。旧入口先拒绝超出原范围的选择器和命名空间，再投影到旧类型。新入口的 YAML 对象可以任意排列，求值时先建 Namespace 索引，再解析引用。未声明完整时不求值，未找到对象为 Incomplete，非法名称、重复或语法错误为 Invalid，超出模型的条件为 Unsupported。解析和求值区分开，调用方可编辑快照，下一次求值重建全部索引。
+
+YAML 0.0.10 将裸空节点与小写 null 合并，还会将 Null 和 NULL 解码为字符串。第一遍处理事件，只为有差异的裸标量保留文档号及键、下标组成的路径。第二遍由公开加载器检查重复键，再按路径恢复差异。映射或数组结束时才推进上级位置，不按字符或字节偏移改写文本。每个修正节点最多经过 64 层。空文档跳过但计入编号，字段没有填写值时保留形状错误，显式空值仅在相应可选字段按省略处理。与某些 Kubernetes 解码路径相比，根空值和标签映射中单个空值的处理更严格。
+
+两条入口都在类型转换前检查歧义数字。[Kubernetes 使用的 YAML v2](https://github.com/kubernetes/kubernetes/blob/v1.34.0/vendor/go.yaml.in/yaml/v2/resolve.go#L150-L170) 解析前移除下划线，[映射键转换](https://github.com/kubernetes/kubernetes/blob/v1.34.0/vendor/sigs.k8s.io/yaml/yaml.go#L205-L236) 会将数字键转为字符串。裸 `1__2` 可能因此命中 `"12"`，而 MoonBit YAML 库可能保留原串。统一拒绝此类拼写，保留引号中的字面值和两端一致的十进制写法。
+
+`evaluate_scoped_many` 按输入三元组顺序产生只读裁决。矩阵以 64 位整数计算 n × (n − 1)，超出 Int32 数组长度时返回 Unsupported。按 Pod 顺序预解析端点，按源、目的顺序逐格生成 MatrixCell，跳过对角线。零个或一个 Pod 时矩阵为空，仍需校验快照和端口。只有完全成功才输出，内存占用随格数与每格保留的证据增长。不会自动拆批。
+
+### M2 独立验证
+
+旧夹具使用单空间入口时不依赖命名空间标签。切换到矩阵接口后，原样输入缺少 Namespace 标签，应停止并指向 doc[1].metadata.labels。确认已知为空并补写空映射后，3 个 Pod 在一个端口产生 6 格。双空间夹具的 4 个 Pod 产生 12 格，包括跨空间同名的有向对。
+
+以[手算表](m2-oracle.md)为主。另用 [MoonBit 模型](../m2_model_test.mbt) 将 Pod 编号为 A–D，直接列出 6 条策略的主体成员、每条规则的对端成员和数字端口。枚举所有策略子集和正反顺序，无需读取实际标签、匹配函数或 PortRange。逐格验证两侧的策略名、位置、匹配和失败原因。单调性仅要求已隔离且已获准的方向在新增一条策略后仍获准，原本未隔离时新增策略可能导致拒绝。独立工具只核对最终布尔值。
+
+## M1 先确定答案
 
 固定输入 [policies.yaml](../fixtures/policies.yaml) 来自启动包，7 个 YAML 文档。假定 demo 命名空间中清单完整、底层网络可达、普通 Pod 之间直连，CNI 执行标准 NetworkPolicy。只判断发起连接的策略许可。没有集群、CNI 版本或服务存活的实测数据。
 

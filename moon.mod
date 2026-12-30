@@ -1,6 +1,6 @@
 name = "Dieci-Faust/moon_netpol"
 
-version = "0.1.0"
+version = "0.2.0"
 
 readme = "README.md"
 

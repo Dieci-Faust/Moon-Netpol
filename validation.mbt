@@ -34,11 +34,11 @@ fn check_peers(
 ///|
 /// A decoded policy keeps its spec path for rule evidence. The resource
 /// name lives in its sibling metadata. Preserve opaque caller locations.
-fn Policy::name_path(self : Policy) -> String {
-  lexmatch self.location {
+fn policy_metadata(location : String) -> String {
+  lexmatch location {
     (re"^doc\[[1-9][0-9]*\]" as resource) + re"\.spec$" =>
-      "\{resource}.metadata.name"
-    _ => "\{self.location}.name"
+      "\{resource}.metadata"
+    _ => location
   }
 }
 
@@ -80,7 +80,7 @@ fn Snapshot::index(self : Snapshot) -> Map[String, Pod] raise Problem {
     if !@syntax.subdomain(policy.name) ||
       !insert_unique(names, policy.name, true) {
       raise Invalid(
-        policy.name_path(),
+        "\{policy_metadata(policy.location)}.name",
         "invalid or duplicate policy name '\{policy.name}'",
       )
     }

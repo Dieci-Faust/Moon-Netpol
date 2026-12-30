@@ -11,6 +11,12 @@ pub fn evaluate(Snapshot, String, String, Int32) -> Decision raise Problem
 
 pub fn evaluate_many(Snapshot, ArrayView[Query]) -> ReadOnlyArray[Decision] raise Problem
 
+pub fn evaluate_matrix(ClusterSnapshot, Int32) -> ReadOnlyArray[MatrixCell] raise Problem
+
+pub fn evaluate_scoped(ClusterSnapshot, ScopedQuery) -> Decision raise Problem
+
+pub fn evaluate_scoped_many(ClusterSnapshot, ArrayView[ScopedQuery]) -> ReadOnlyArray[Decision] raise Problem
+
 // Errors
 #derive(@debug.Debug)
 pub(all) suberror Problem {
@@ -20,6 +26,14 @@ pub(all) suberror Problem {
 }
 
 // Types and methods
+pub(all) struct ClusterSnapshot {
+  complete : Bool
+  namespaces : Array[Namespace]
+  pods : Array[ScopedPod]
+  policies : Array[ScopedPolicy]
+}
+pub fn ClusterSnapshot::validate(Self) -> Unit raise Problem
+
 #derive(Eq, @debug.Debug)
 pub struct Decision {
   egress : Side
@@ -35,6 +49,44 @@ pub struct Evidence {
   missed_rules : ReadOnlyArray[RuleMiss]
 }
 pub fn Evidence::has_rules(Self) -> Bool
+
+pub(all) struct LabelSelector {
+  match_labels : Map[String, String]
+  match_expressions : Array[Requirement]
+}
+pub fn LabelSelector::new(match_labels? : Map[String, String], match_expressions? : Array[Requirement]) -> Self
+pub fn LabelSelector::validate(Self, location? : String) -> Unit raise Problem
+
+#derive(Eq, @debug.Debug)
+pub struct MatrixCell {
+  query : ScopedQuery
+  decision : Decision
+}
+
+pub(all) struct Namespace {
+  name : String
+  labels : Map[String, String]?
+  location : String
+}
+
+#derive(Eq, Hash, @debug.Debug)
+pub(all) struct NamespacedName {
+  namespace_name : String
+  name : String
+}
+pub fn NamespacedName::qualified(Self) -> String
+
+pub(all) enum Operator {
+  In
+  NotIn
+  Exists
+  DoesNotExist
+}
+
+pub(all) struct Peer {
+  namespace_selector : LabelSelector?
+  pod_selector : LabelSelector?
+}
 
 pub(all) struct Pod {
   name : String
@@ -62,6 +114,12 @@ pub(all) struct Query {
   port : Int32
 }
 
+pub(all) struct Requirement {
+  key : String
+  op : Operator
+  values : Array[String]
+}
+
 pub(all) struct Rule {
   peers : Array[Map[String, String]]
   ports : Array[Port]
@@ -72,6 +130,32 @@ pub(all) enum RuleMiss {
   PeerMismatch(Int32)
   PortMismatch(Int32)
   PeerAndPortMismatch(Int32)
+}
+
+pub(all) struct ScopedPod {
+  id : NamespacedName
+  labels : Map[String, String]?
+  location : String
+}
+
+pub(all) struct ScopedPolicy {
+  id : NamespacedName
+  location : String
+  selector : LabelSelector
+  ingress : Array[ScopedRule]?
+  egress : Array[ScopedRule]?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ScopedQuery {
+  source : NamespacedName
+  destination : NamespacedName
+  port : Int32
+}
+
+pub(all) struct ScopedRule {
+  peers : Array[Peer]
+  ports : Array[Port]
 }
 
 #derive(Eq, @debug.Debug)

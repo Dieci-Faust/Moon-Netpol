@@ -35,9 +35,43 @@ const scenarios = [
   ["wildcard", [allowWeb, allowBatch, isolate, wildcard], "AA DD AA AA AA DD"],
 ];
 
-// Different inputs can have identical verdicts, e.g. original and http.
-const variants = new Set(scenarios.map(([, policies]) => policies.join("---\n")));
-assert.equal(variants.size, scenarios.length);
+// docs/m2-oracle.md: the first five pairs can be isolated. The other seven
+// are explicitly checked in every scenario to catch cross-namespace leaks.
+const cross = readFileSync("fixtures/cross.yaml", "utf8").replaceAll("\r\n", "\n").split("---\n");
+assert.equal(cross.length, 8);
+const [out, incoming] = cross.slice(6);
+const [a, b, c, d] = ["red/p", "red/q", "blue/p", "blue/q"];
+const crossPairs = [[a, b], [a, c], [a, d], [b, d], [c, d],
+  [b, a], [b, c], [c, a], [c, b], [d, a], [d, b], [d, c]];
+assert.equal(new Set(crossPairs.map(pair => pair.join(" "))).size, 12);
+const east = "namespaceSelector: {matchLabels: {zone: east}}";
+const client = "podSelector: {matchLabels: {role: client}}";
+const both = east + "\n      " + client;
+assert.ok(incoming.includes(both));
+const peer = replacement => incoming.replace(both, replacement);
+const allOperators = `${east}
+      podSelector:
+        matchLabels: {role: client}
+        matchExpressions:
+        - {key: mark, operator: Exists}
+        - {key: mark, operator: In, values: [""]}
+        - {key: mark, operator: NotIn, values: [stop]}
+        - {key: absent, operator: DoesNotExist}`;
+const missingKey = `namespaceSelector: {}
+      podSelector:
+        matchExpressions:
+        - {key: mark, operator: NotIn, values: [stop]}`;
+const crossScenarios = [
+  ["intersection",  [out, incoming],                       "DD DD AD DD DD"],
+  ["reverse",       [incoming, out],                       "DD DD AD DD DD"],
+  ["union",         [out, peer(east + "\n    - " + client)], "DD DD AD AD AD"],
+  ["pod-only",      [out, peer(client)],                   "DD DD DD DD AD"],
+  ["any-namespace", [out, peer("namespaceSelector: {}")],   "DD DD AD AD AD"],
+  ["expressions",   [out, peer(allOperators)],             "DD DD AD DD DD"],
+  ["missing-key",   [out, peer(missingKey)],               "DD DD AD AD DD"],
+  ["split-ports",   [out.replace("port: 443", "port: 80"), incoming], "DD DD DD DD DD"],
+].map(([name, policies, expected]) => [name, policies, expected + " AA AA AA AA AA AA AA"]);
+
 const dir = mkdtempSync(join(tmpdir(), "moon-netpol-"));
 const input = join(dir, "policies.yaml");
 function run(command, args, checkDiagnostics = false) {
@@ -52,14 +86,19 @@ function run(command, args, checkDiagnostics = false) {
   return output;
 }
 
-let allowed = 0, count = 0;
-try {
-  for (const [scenario, policies, expected] of scenarios) {
-    writeFileSync(input, [...docs.slice(0, 4), ...policies].join("---\n"));
+function compare(resources, variants, queries, expectedCount, expectedAllowed) {
+  // Different inputs can have identical verdicts, e.g. original and http.
+  assert.equal(new Set(variants.map(([, policies]) => policies.join("---\n"))).size, variants.length);
+  let allowed = 0, count = 0;
+  for (const [scenario, policies, expected] of variants) {
+    writeFileSync(input, [...resources, ...policies].join("---\n"));
     const row = expected.replaceAll(" ", "");
-    assert.match(row, /^[AD]{12}$/);
+    assert.equal(row.length, queries.length * 2);
+    assert.match(row, /^[AD]+$/);
     let index = 0;
-    for (const [src, dst] of pairs) {
+    for (const [src, dst] of queries) {
+      const [srcNS, srcName] = src.includes("/") ? src.split("/") : ["demo", src];
+      const [dstNS, dstName] = dst.includes("/") ? dst.split("/") : ["demo", dst];
       for (const port of ["443", "80"]) {
         const query = `${src} -> ${dst} TCP ${port}`;
         const want = row[index++] === "A";
@@ -70,9 +109,9 @@ try {
           // v1.4.4 --fail returns before inserting Pods even on an empty error list.
           // Leave diagnostics enabled and reject any reference stderr instead.
           const result = run(reference, ["eval", "--dirpath", dir,
-            "--source-namespace", "demo", "-s", src, "--destination-namespace", "demo",
-            "-d", dst, "--protocol", "tcp", "-p", port], true);
-          assert.equal(result, `demo/${src} => demo/${dst} over tcp/${port}: ${want}`, scenario);
+            "--source-namespace", srcNS, "-s", srcName, "--destination-namespace", dstNS,
+            "-d", dstName, "--protocol", "tcp", "-p", port], true);
+          assert.equal(result, `${srcNS}/${srcName} => ${dstNS}/${dstName} over tcp/${port}: ${want}`, scenario);
         }
         count++;
         if (want) allowed++;
@@ -80,10 +119,30 @@ try {
     }
     console.log(scenario, expected, "OK");
   }
-  assert.equal(count, 72);
-  assert.equal(allowed, 47);
+  assert.equal(count, expectedCount);
+  assert.equal(allowed, expectedAllowed);
   console.log(localOnly ? "Moon-Netpol only" : "Moon-Netpol + netpol-analyzer",
     `matched ${count} cases (${allowed} ALLOW, ${count - allowed} DENY)`);
+}
+
+try {
+  compare(docs.slice(0, 4), scenarios, pairs, 72, 47);
+  compare(cross.slice(0, 6), crossScenarios, crossPairs, 192, 124);
+  const resources = cross.slice(0, 6);
+  const dated = resources.slice();
+  dated[2] = dated[2].replace('mark: ""', 'mark: "", release: 2024-01-01');
+  const datedOut = out.replace(client, 'podSelector: {matchLabels: {release: "2024-01-01"}}');
+  assert.notEqual(dated[2], resources[2]);
+  assert.notEqual(datedOut, out);
+  const ingress = value => incoming.slice(0, incoming.indexOf("  ingress:")) + "  ingress: " + value + "\n";
+  assert.ok(incoming.includes("  ingress:"));
+  const audit = [
+    ["empty-docs", [...resources, "", out, incoming, ""], "DD DD AD DD DD"],
+    ["null-rules", [...resources, out, ingress("null")], "DD DD DD DD DD"],
+    ["null-lists", [...resources, out, ingress("[{from: Null, ports: ~}]")], "DD DD AD AA AA"],
+    ["date-label", [...dated, datedOut, incoming], "DD DD AD DD DD"],
+  ].map(([name, objects, expected]) => [name, objects, expected + " AA AA AA AA AA AA AA"]);
+  compare([], audit, crossPairs, 96, 63);
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

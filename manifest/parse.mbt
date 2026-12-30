@@ -1,15 +1,49 @@
 ///|
-/// Read one namespace of plain Pods and networking.k8s.io/v1 NetworkPolicies.
-/// Completeness is an explicit caller assertion. Evaluation rejects partial input.
-pub fn parse(
+/// ObjectMeta and PodSpec can have unmodeled fields. Go's encoding/json
+/// folds case (including long s and Kelvin sign) for struct keys, whereas
+/// strict decoding checks the exact name. Do not reinterpret label map keys.
+fn check_field_case(
+  fields : Map[String, @yaml.Yaml],
+  path : String,
+  modeled : Array[String],
+) -> Unit raise @policy.Problem {
+  for key, _ in fields {
+    if modeled.contains(key) {
+      continue
+    }
+    let folded = key
+      .replace_all(old="ſ", new="s")
+      .replace_all(old="K", new="k")
+      .to_lower()
+    for name in modeled {
+      if folded == name.to_lower() {
+        raise @policy.Invalid(
+          "\{path}.\{key}",
+          "use exact field name '\{name}'",
+        )
+      }
+    }
+  }
+}
+
+///|
+/// One decoder for both input profiles. Reject extensions in legacy mode
+/// before projecting the result to the original public types.
+fn decode(
   text : String,
   complete~ : Bool,
-) -> @policy.Snapshot raise @policy.Problem {
+  legacy~ : Bool,
+) -> (@policy.ClusterSnapshot, String) raise @policy.Problem {
+  let namespaces = []
   let pods = []
   let policies = []
   let mut ns = ""
   let seen = Map([])
   for i, doc in documents(text) {
+    // A bare empty document has no object, but still occupies its raw index.
+    if doc is BadValue {
+      continue
+    }
     let path = "doc[\{i + 1}]"
     let obj = mapping(doc, path)
     let kind = string_field(obj, "kind", path)
@@ -32,6 +66,7 @@ pub fn parse(
     )
     let location = "\{path}.metadata"
     let meta = mapping(required(obj, "metadata", path), location)
+    check_field_case(meta, location, ["name", "namespace", "labels"])
     let name = string_field(meta, "name", location)
     guard @syntax.subdomain(name) else {
       raise @policy.Invalid("\{location}.name", "invalid resource name")
@@ -50,7 +85,7 @@ pub fn parse(
     guard @syntax.namespace_name(current) else {
       raise @policy.Invalid(ns_path, "invalid namespace name")
     }
-    if !ns.is_empty() && ns != current {
+    if legacy && !ns.is_empty() && ns != current {
       raise @policy.Unsupported(
         ns_path,
         "multiple namespaces: '\{ns}' and '\{current}'",
@@ -59,7 +94,8 @@ pub fn parse(
     ns = current
     // The structured Policy stores its spec location, so report duplicate
     // metadata here while the original resource path is still available.
-    let identity = (kind, name)
+    let id = @policy.NamespacedName::{ namespace_name: current, name, }
+    let identity = (kind, id)
     if seen.get(identity) is Some(first) {
       raise @policy.Invalid(
         "\{location}.name",
@@ -67,9 +103,29 @@ pub fn parse(
       )
     }
     seen[identity] = location
-    if kind == "Pod" {
-      if obj.get("spec") is Some(spec) {
-        match mapping(spec, "\{path}.spec").get("hostNetwork") {
+    fn known_labels() -> Map[String, String]? raise @policy.Problem {
+      match optional_field(meta, "labels") {
+        Some(node) => Some(labels(node, "\{location}.labels"))
+        None => None
+      }
+    }
+    if kind == "Namespace" && !legacy {
+      if meta.contains("namespace") {
+        raise @policy.Invalid(
+          "\{location}.namespace",
+          "Namespace is cluster-scoped",
+        )
+      }
+      namespaces.push(@policy.Namespace::{
+        name,
+        labels: known_labels(),
+        location,
+      })
+    } else if kind == "Pod" {
+      if optional_field(obj, "spec") is Some(spec) {
+        let pod_spec = mapping(spec, "\{path}.spec")
+        check_field_case(pod_spec, "\{path}.spec", ["hostNetwork"])
+        match optional_field(pod_spec, "hostNetwork") {
           None | Some(Boolean(false)) => ()
           Some(Boolean(true)) =>
             raise @policy.Unsupported(
@@ -83,17 +139,61 @@ pub fn parse(
             )
         }
       }
-      let known = match meta.get("labels") {
-        Some(node) => Some(labels(node, "\{location}.labels"))
-        None => None
-      }
-      pods.push(@policy.Pod::{ name, labels: known, location, })
+      pods.push(@policy.ScopedPod::{ id, labels: known_labels(), location, })
     } else if kind == "NetworkPolicy" {
-      policies.push(policy(name, required(obj, "spec", path), "\{path}.spec"))
+      policies.push(
+        policy(id, required(obj, "spec", path), "\{path}.spec", legacy~),
+      )
     }
   }
   if ns.is_empty() {
     raise @policy.Incomplete("snapshot", "no input objects")
   }
-  { namespace_name: ns, complete, pods, policies, }
+  ({ namespaces, complete, pods, policies, }, ns)
+}
+
+///|
+/// Preserve unknown label sets. Call validate or evaluate before using the snapshot.
+pub fn parse_cluster(
+  text : String,
+  complete~ : Bool,
+) -> @policy.ClusterSnapshot raise @policy.Problem {
+  let (snapshot, _) = decode(text, complete~, legacy=false)
+  snapshot
+}
+
+///|
+/// Read one namespace with the original 0.1.0 feature and error boundaries.
+pub fn parse(
+  text : String,
+  complete~ : Bool,
+) -> @policy.Snapshot raise @policy.Problem {
+  let (snapshot, namespace_name) = decode(text, complete~, legacy=true)
+  fn project(rules : Array[@policy.ScopedRule]?) -> Array[@policy.Rule]? {
+    rules.map(rs => {
+      rs.map(
+        // In legacy mode peer() requires a podSelector and rejects namespaceSelector.
+        r => @policy.Rule::{
+          peers: r.peers.map(p => p.pod_selector.unwrap().match_labels),
+          ports: r.ports,
+        },
+      )
+    })
+  }
+  {
+    namespace_name,
+    complete,
+    pods: snapshot.pods.map(p => @policy.Pod::{
+      name: p.id.name,
+      labels: p.labels,
+      location: p.location,
+    }),
+    policies: snapshot.policies.map(p => @policy.Policy::{
+      name: p.id.name,
+      location: p.location,
+      selector: p.selector.match_labels,
+      ingress: project(p.ingress),
+      egress: project(p.egress),
+    }),
+  }
 }

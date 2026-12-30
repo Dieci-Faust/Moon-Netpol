@@ -8,6 +8,12 @@ fn labels(
     guard @syntax.label_key(key) else {
       raise @policy.Invalid("\{path}.\{key}", "invalid label key")
     }
+    if value is Null {
+      raise @policy.Unsupported(
+        "\{path}.\{key}",
+        "quote null-like label strings",
+      )
+    }
     guard value is String(text) && @syntax.label_value(text) else {
       raise @policy.Invalid(
         "\{path}.\{key}",
@@ -20,40 +26,105 @@ fn labels(
 }
 
 ///|
+fn requirement(
+  node : @yaml.Yaml,
+  path : String,
+) -> @policy.Requirement raise @policy.Problem {
+  let fields = mapping(node, path)
+  check_fields(fields, ["key", "operator", "values"], path)
+  let key = string_field(fields, "key", path)
+  let op : @policy.Operator = match string_field(fields, "operator", path) {
+    "In" => In
+    "NotIn" => NotIn
+    "Exists" => Exists
+    "DoesNotExist" => DoesNotExist
+    _ => raise @policy.Invalid("\{path}.operator", "invalid selector operator")
+  }
+  let values = items(fields.get("values"), "\{path}.values").mapi((i, value) => {
+    guard value is String(text) else {
+      raise @policy.Invalid("\{path}.values[\{i}]", "expected a label string")
+    }
+    text
+  })
+  { key, op, values, }
+}
+
+///|
 fn selector(
   node : @yaml.Yaml,
   path : String,
-) -> Map[String, String] raise @policy.Problem {
+  legacy~ : Bool,
+) -> @policy.LabelSelector raise @policy.Problem {
   let fields = mapping(node, path)
-  if fields.contains("matchExpressions") {
+  if legacy && optional_field(fields, "matchExpressions") is Some(_) {
     raise @policy.Unsupported(
       "\{path}.matchExpressions",
       "only matchLabels is modeled",
     )
   }
-  check_fields(fields, ["matchLabels"], path)
-  match fields.get("matchLabels") {
+  check_fields(fields, ["matchLabels", "matchExpressions"], path)
+  let match_labels = match optional_field(fields, "matchLabels") {
     None => Map([])
     Some(value) => labels(value, "\{path}.matchLabels")
   }
+  let expr_path = "\{path}.matchExpressions"
+  let match_expressions = items(fields.get("matchExpressions"), expr_path).mapi((
+      i,
+      node,
+    ) => requirement(node, "\{expr_path}[\{i}]"),
+  )
+  let result = @policy.LabelSelector::{ match_labels, match_expressions, }
+  if !match_expressions.is_empty() {
+    result.validate(location=path)
+  }
+  result
 }
 
 ///|
 fn peer(
   node : @yaml.Yaml,
   path : String,
-) -> Map[String, String] raise @policy.Problem {
+  legacy~ : Bool,
+) -> @policy.Peer raise @policy.Problem {
   let fields = mapping(node, path)
-  for key in ["namespaceSelector", "ipBlock"] {
-    if fields.contains(key) {
-      raise @policy.Unsupported(
-        "\{path}.\{key}",
-        "only same-namespace podSelector is modeled",
+  let has_ns = optional_field(fields, "namespaceSelector") is Some(_)
+  let has_pod = optional_field(fields, "podSelector") is Some(_)
+  if legacy && has_ns {
+    raise @policy.Unsupported(
+      "\{path}.namespaceSelector",
+      "only same-namespace podSelector is modeled",
+    )
+  }
+  if optional_field(fields, "ipBlock") is Some(_) {
+    if !legacy && (has_ns || has_pod) {
+      raise @policy.Invalid(
+        "\{path}.ipBlock",
+        "ipBlock cannot be combined with a selector",
       )
     }
+    raise @policy.Unsupported("\{path}.ipBlock", "ipBlock is not modeled")
   }
-  check_fields(fields, ["podSelector"], path)
-  selector(required(fields, "podSelector", path), "\{path}.podSelector")
+  check_fields(fields, ["podSelector", "namespaceSelector", "ipBlock"], path)
+  if !has_ns && !has_pod {
+    raise @policy.Invalid(
+      if legacy {
+        "\{path}.podSelector"
+      } else {
+        path
+      },
+      "expected a peer selector",
+    )
+  }
+  fn optional(key : String) -> @policy.LabelSelector? raise @policy.Problem {
+    match optional_field(fields, key) {
+      None => None
+      Some(value) => Some(selector(value, "\{path}.\{key}", legacy~))
+    }
+  }
+  {
+    namespace_selector: optional("namespaceSelector"),
+    pod_selector: optional("podSelector"),
+  }
 }
 
 ///|
@@ -69,11 +140,11 @@ fn named_port(name : String) -> Bool {
 ///|
 fn port(node : @yaml.Yaml, path : String) -> @policy.Port raise @policy.Problem {
   let fields = mapping(node, path)
-  if fields.contains("endPort") {
+  if optional_field(fields, "endPort") is Some(_) {
     raise @policy.Unsupported("\{path}.endPort", "port ranges are not modeled")
   }
-  check_fields(fields, ["protocol", "port"], path)
-  match fields.get("protocol") {
+  check_fields(fields, ["protocol", "port", "endPort"], path)
+  match optional_field(fields, "protocol") {
     None | Some(String("TCP")) => ()
     Some(String("UDP" | "SCTP")) =>
       raise @policy.Unsupported("\{path}.protocol", "only TCP is modeled")
@@ -84,7 +155,7 @@ fn port(node : @yaml.Yaml, path : String) -> @policy.Port raise @policy.Problem 
       )
   }
   let location = "\{path}.port"
-  let number = match fields.get("port") {
+  let number = match optional_field(fields, "port") {
     None => None
     Some(Integer(n)) if n >= 1L && n <= 65535L => Some(n.to_int())
     Some(String(name)) if named_port(name) =>
@@ -105,11 +176,12 @@ fn rule(
   node : @yaml.Yaml,
   path : String,
   key : String,
-) -> @policy.Rule raise @policy.Problem {
+  legacy~ : Bool,
+) -> @policy.ScopedRule raise @policy.Problem {
   let fields = mapping(node, path)
   check_fields(fields, [key, "ports"], path)
   let peers = items(fields.get(key), "\{path}.\{key}").mapi((i, value) => {
-    peer(value, "\{path}.\{key}[\{i}]")
+    peer(value, "\{path}.\{key}[\{i}]", legacy~)
   })
   let ports = items(fields.get("ports"), "\{path}.ports").mapi((i, value) => {
     port(value, "\{path}.ports[\{i}]")
@@ -119,10 +191,11 @@ fn rule(
 
 ///|
 fn policy(
-  name : String,
+  id : @policy.NamespacedName,
   node : @yaml.Yaml,
   path : String,
-) -> @policy.Policy raise @policy.Problem {
+  legacy~ : Bool,
+) -> @policy.ScopedPolicy raise @policy.Problem {
   let spec = mapping(node, path)
   check_fields(spec, ["podSelector", "policyTypes", "ingress", "egress"], path)
   let types = items(spec.get("policyTypes"), "\{path}.policyTypes")
@@ -150,11 +223,13 @@ fn policy(
     enabled : Bool,
     key : String,
     peer_key : String,
-  ) -> Array[@policy.Rule]? raise @policy.Problem {
+  ) -> Array[@policy.ScopedRule]? raise @policy.Problem {
     let loc = "\{path}.\{key}"
     let rules = items(spec.get(key), loc)
     if enabled {
-      Some(rules.mapi((i, node) => rule(node, "\{loc}[\{i}]", peer_key)))
+      Some(
+        rules.mapi((i, node) => rule(node, "\{loc}[\{i}]", peer_key, legacy~)),
+      )
     } else if !rules.is_empty() {
       raise @policy.Unsupported(loc, "rules outside explicit policyTypes")
     } else {
@@ -162,12 +237,12 @@ fn policy(
     }
   }
   // networking.k8s.io/v1 defaults an omitted spec.podSelector to {}.
-  let target = match spec.get("podSelector") {
-    Some(value) => selector(value, "\{path}.podSelector")
-    None => Map([])
+  let target = match optional_field(spec, "podSelector") {
+    Some(value) => selector(value, "\{path}.podSelector", legacy~)
+    None => @policy.LabelSelector::new()
   }
   {
-    name,
+    id,
     location: path,
     selector: target,
     ingress: direction(inbound, "ingress", "from"),

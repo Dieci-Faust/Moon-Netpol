@@ -3,10 +3,20 @@ name: Offline NetworkPolicy comparison
 on:
   workflow_dispatch:
   push:
-    paths:
+    paths: &inputs
+      - '*.mbt'
+      - 'moon.mod'
+      - 'moon.pkg'
+      - 'cmd/**'
+      - 'manifest/**'
+      - 'internal/**'
       - '.github/workflows/compare.yml'
       - '.github/scripts/compare.mjs'
+      - '.github/scripts/mutations.mjs'
       - 'fixtures/policies.yaml'
+      - 'fixtures/cross.yaml'
+  pull_request:
+    paths: *inputs
 
 permissions:
   contents: read
@@ -30,9 +40,11 @@ jobs:
         run: |
           go version
           GOBIN="$RUNNER_TEMP" go install github.com/np-guard/netpol-analyzer/cmd/netpolicy@v1.4.4
-          go version -m "$RUNNER_TEMP/netpolicy" | grep -F 'github.com/np-guard/netpol-analyzer'
+          go version -m "$RUNNER_TEMP/netpolicy" | grep -Fx $'\tmod\tgithub.com/np-guard/netpol-analyzer\tv1.4.4\th1:ut8Cg4/uqsqrskwIEDLTYNOISatxX60/gqQNyUC/UPo='
       - name: Check the common subset on synthetic manifests
         run: |
           moon update
           moon build cmd/netpol --target js --release --deny-warn
           node .github/scripts/compare.mjs "$RUNNER_TEMP/netpolicy"
+      - name: Require all targeted mutations to fail on Wasm and JS
+        run: node .github/scripts/mutations.mjs

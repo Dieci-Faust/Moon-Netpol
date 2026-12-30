@@ -1,0 +1,145 @@
+// Run with node .github/scripts/mutations.mjs. All edits stay in a fresh copy.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const model = [
+  ["peer-intersection", "cluster_policy.mbt", "namespace_ok &&", "namespace_ok ||"],
+  ["peer-union", "cluster_policy.mbt", "rule.peers.any(peer", "rule.peers.all(peer"],
+  ["pod-leak", "cluster_policy.mbt", "subject_ns == other.id.namespace_name", "subject_ns == subject_ns"],
+  ["wrong-namespace-labels", "cluster_policy.mbt", "s.matches_labels(other.ns.labels)", "s.matches_labels(other.labels)"],
+  ["notin-missing", "cluster_policy.mbt", "NotIn | DoesNotExist, None", "DoesNotExist, None"],
+  ["notin-value", "cluster_policy.mbt", "!req.values.contains(value)", "req.values.contains(value)"],
+  ["label-expression-union", "cluster_policy.mbt", "matches(self.match_labels, labels) &&", "matches(self.match_labels, labels) ||"],
+  ["direction-cache", "cluster_policy.mbt", "Ingress => self.ingress", "Ingress => self.egress"],
+  ["namespace-cache", "cluster_policy.mbt", "cache.get_or_init(subject.id,", 'cache.get_or_init({..subject.id,namespace_name:"x"},'],
+  ["partial-policy-id", "cluster_policy.mbt", "policy: policy.id.qualified(),", "policy: policy.id.name,"],
+  ["wrong-direction", "cluster_policy.mbt", "ingress: self.side(Ingress, dst, src, port)", "ingress: self.side(Egress, dst, src, port)"],
+  ["skip-first-hit", "policy.mbt", "(true, true) => hits.push(j)", "(true, true) => if j > 0 { hits.push(j) }"],
+  ["wrong-reason", "policy.mbt", "RuleMiss::PeerAndPortMismatch(j)", "RuleMiss::PeerMismatch(j)"],
+  ["either-side", "model.mbt", "self.egress.allowed() && self.ingress.allowed()", "self.egress.allowed() || self.ingress.allowed()"],
+  ["policy-intersection", "model.mbt", "self.selected.any(e", "self.selected.all(e"],
+];
+const requirements = [
+  ["ignore-operator-arity", "cluster_validation.mbt", "if item.values.is_empty()", "if item.values.length() < 0"],
+  ["ignore-existence-arity", "cluster_validation.mbt", "if !item.values.is_empty()", "if item.values.length() < 0"],
+  ["ignore-values", "cluster_validation.mbt", "guard @syntax.label_value(value) else", "guard value == value else"],
+  ["ignore-key", "cluster_validation.mbt", "guard @syntax.label_key(item.key) else", "guard item.key == item.key else"],
+];
+const peers = [
+  ["accept-empty-peer", "cluster_validation.mbt",
+    "guard peer.namespace_selector is Some(_) || peer.pod_selector is Some(_) else",
+    "guard peer.namespace_selector is Some(_) || peer.namespace_selector is None else"],
+];
+const validationFailure = / FAILED: expected error, but no error is raised/;
+const groups = [
+  ["m2_model_test.mbt", "M2 finite model: all policy subsets in forward and reverse order", / FAILED: mask=\d+, reversed=/, model],
+  ["cluster_test.mbt", "invalid requirements always checked even on unused peer of unused policy", validationFailure, requirements],
+  ["cluster_test.mbt", "scope errors, unselected invalid peers and last query failure", validationFailure, peers],
+  ["cluster_test.mbt", "peer intersection, list union, implicit namespace and both isolated sides", / FAILED: namespace identity label/, [
+    ["missing-name-label", "cluster_validation.mbt", "copy[NS_NAME] = ns.name", "ignore(copy)"],
+  ]],
+  ["m2_expressions_test.mbt", "M2 expression truth sets in subjects, peer namespaces and peer Pods", / FAILED: sets=/, [
+    ["first-in", "cluster_policy.mbt", "(In, Some(value)) => req.values.contains(value)", "(In, Some(value)) => req.values[0] == value"],
+    ["first-notin", "cluster_policy.mbt", "!req.values.contains(value)", "req.values[0] != value"],
+  ]],
+  ["matrix_limits_wbtest.mbt", "matrix binds three Pods to the six source-major decisions", / FAILED: matrix destination/, [
+    ["matrix-diagonal", "cluster_policy.mbt", "if j < i { j } else { j + 1 }", "j"],
+  ]],
+  ["manifest/audit_test.mbt", "empty YAML documents preserve raw document numbers and later isolation", validationFailure, [
+    ["skip-explicit-null", "manifest/parse.mbt", "if doc is BadValue", "if doc is (BadValue | Null)"],
+  ]],
+  ["manifest/audit_test.mbt", "bare empty fields cannot silently become wildcard rules", validationFailure, [
+    ["bare-field-wildcard", "manifest/yaml.mbt", "self.stack.copy(), BadValue", "self.stack.copy(), Null"],
+  ]],
+  ["manifest/audit_test.mbt", "ambiguous field names stop evaluation, label keys remain case sensitive", validationFailure, [
+    ["ignore-case-collision", "manifest/parse.mbt", "if folded == name.to_lower()", "if folded == name && name == key"],
+  ]],
+  ["manifest/audit_test.mbt", "an explicit null peer selector must not widen a Pod-only grant", / FAILED: null peer scope/, [
+    ["null-namespace-wildcard", "manifest/rules.mbt", 'namespace_selector: optional("namespaceSelector")',
+      'namespace_selector: if fields.get("namespaceSelector") is Some(Null) { Some(@policy.LabelSelector::new()) } else { optional("namespaceSelector") }'],
+  ]],
+];
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const parent = resolve(tmpdir());
+const dir = mkdtempSync(join(parent, "moon-netpol-mutations-"));
+const targets = ["wasm", "js"];
+
+function moon(args, status = 0) {
+  const result = spawnSync("moon", args, { cwd: dir, encoding: "utf8", timeout: 120000 });
+  if (result.error) throw result.error;
+  assert.equal(result.status, status, [args.join(" "), result.signal, result.stdout, result.stderr].join("\n"));
+  return result.stdout.trim();
+}
+
+function prepare() {
+  // Include untracked source files, never inherit a workspace or a local build.
+  copyFileSync(join(root, "moon.mod"), join(dir, "moon.mod"));
+  for (const pkg of [".", "internal/syntax", "manifest", "fixtures"]) {
+    mkdirSync(join(dir, pkg), { recursive: true });
+    for (const file of readdirSync(join(root, pkg))) {
+      if (file === "moon.pkg" || file.endsWith(".mbt") || file.endsWith(".yaml")) {
+        copyFileSync(join(root, pkg, file), join(dir, pkg, file));
+      }
+    }
+  }
+  const tree = JSON.parse(moon(["tree", "--json"]));
+  assert.equal(tree.status, "success");
+  assert.equal(tree.modules[tree.root].name, "Dieci-Faust/moon_netpol");
+  for (const [index, mod] of tree.modules.entries()) {
+    assert.equal(mod.workspace_member, false, mod.name);
+    if (index !== tree.root) assert.equal(mod.source.kind, "registry", mod.name);
+  }
+  moon(["check", "--deny-warn"]);
+}
+
+function test(file, name, pattern) {
+  for (const target of targets) {
+    const args = ["test", file, "--filter", name, "--target", target, "--frozen", "--test-failure-json"];
+    if (!pattern) {
+      assert.equal(moon([...args, "--deny-warn"]), "Total tests: 1, passed: 1, failed: 0.");
+      continue;
+    }
+    // A build error, timeout, skipped test or unrelated failure never counts.
+    const lines = moon(args, 2).split(/\r?\n/);
+    assert.equal(lines.length, 2, lines.join("\n"));
+    assert.equal(lines[1], "Total tests: 1, passed: 0, failed: 1.");
+    const failure = JSON.parse(lines[0]);
+    assert.equal(failure.filename, basename(file));
+    assert.equal(failure.test_name, name);
+    assert.match(failure.message, pattern);
+  }
+}
+
+try {
+  prepare();
+  const seen = new Set();
+  for (const [file, name, pattern, mutations] of groups) {
+    test(file, name);
+    for (const [id, sourceFile, before, after] of mutations) {
+      assert.ok(!seen.has(id), id);
+      const path = join(dir, sourceFile);
+      const source = readFileSync(path, "utf8");
+      assert.equal(source.split(before).length, 2, id + " must match exactly once");
+      try {
+        writeFileSync(path, source.replace(before, after));
+        test(file, name, pattern);
+        seen.add(id);
+        console.log(id, "detected on wasm and js");
+      } finally {
+        writeFileSync(path, source);
+      }
+    }
+    test(file, name);
+  }
+  assert.equal(seen.size, 28);
+  console.log("28/28 mutations detected on each target, clean baselines restored");
+} finally {
+  assert.equal(dirname(resolve(dir)), parent);
+  assert.match(basename(dir), /^moon-netpol-mutations-[A-Za-z0-9]{6}$/);
+  rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+}

@@ -1,11 +1,13 @@
 # Moon-Netpol 维护与交接
 
+[M2.1–M2.5](ROADMAP.md) 进入 [0.2.0 候选复核 #2](https://github.com/Dieci-Faust/Moon-Netpol/issues/2)。模块版本用于候选打包，Mooncakes 仍为 0.1.0。先读[独立预期](docs/m2-oracle.md)。每次变更同步 README、agent、ROADMAP、docs/design 和 docs/development-log。保留 0.1.0 兼容入口、示例独立依赖与远端发布状态。未获授权不得提交、推送、发布、改远端简介或关闭议题。
+
 **每次更新项目都要同步更新 [README.md](README.md) 和 [agent.md](agent.md)。** 在本次变更中完成两份文档的修订，交叉评审和提交前都要核对。项目简介保持中文。
 
 ## 接手时先确认
 
 - 当前已发布 [Mooncakes 0.1.0](https://mooncakes.io/docs/Dieci-Faust/moon_netpol)，对应 M1.2。发布源码为 [`51e5b57`](https://github.com/Dieci-Faust/Moon-Netpol/commit/51e5b579568016f571adb58e6877a1ec5fab4aac)。仓库文档可以先于已发布包更新。版本、实测范围和校验值见[开发日志](docs/development-log.md)。
-- [Playgrounds 联合示例](https://github.com/Dieci-Faust/Moon-Netpol/tree/main/examples/playgrounds)已接入 v0.9.0 发布的编辑器引擎。入口在本仓独立示例中，未修改 Playgrounds 或其 VS Code 扩展。M2 及后续阶段见[路线图](ROADMAP.md)，范围待用户决定。
+- [Playgrounds 联合示例](https://github.com/Dieci-Faust/Moon-Netpol/tree/main/examples/playgrounds)已接入 v0.9.0 发布的编辑器引擎。入口在本仓独立示例中，未修改 Playgrounds 或其 VS Code 扩展。M3 及后续范围待用户决定。
 - 先看 `git status -sb`、最近提交和用户当前目标，再读 [README](README.md)、[设计与手写预期](docs/design.md)、[路线图](ROADMAP.md)和[开发日志](docs/development-log.md)。区分仓库现状、已发布行为和计划功能。
 
 ## 每次变更同步哪些文档
@@ -14,23 +16,38 @@
 |---|---|
 | [README.md](README.md) | 面向使用者。更新与本次工作相关的安装、示例、输出、接口、限制或验证结论。安装命令只指向已发布版本，未发布的变化明确标注 |
 | [agent.md](agent.md) | 面向接手者。同步当前阶段、实现入口、约束、检查方法和遗留事项。保留本节的每次更新要求 |
-| [开发日志](docs/development-log.md) | 记录实际修改、评审发现、修复、验证环境和未覆盖项。阶段或验收范围变化时同步[路线图](ROADMAP.md)与[设计文档](docs/design.md) |
+| [开发日志](docs/development-log.md)、[路线图](ROADMAP.md)、[设计文档](docs/design.md) | 分别同步实际修改与复验记录、阶段验收状态、语义约定和手写预期 |
 
 核对 README 首段、[moon.mod](moon.mod) 的 `description` 和 [GitHub 仓库简介](https://github.com/Dieci-Faust/Moon-Netpol)，保持中文且含义一致。记录真实变化，避免只改日期或把开发日志整段复制到两份文档。发布新版后再核对 Mooncakes 页面。
 
 ## 实现入口与约束
 
+M2 的 `LabelSelector.validate` 统一检查每项表达式。保留同键重复条件与空字符串。改动时检查 [独立模型](m2_model_test.mbt) 的手写成员集合及 [M2 基准](cluster_bench_wbtest.mbt) 的预期，不从实际结果构造答案。
+
 | 位置 | 职责与回归用例 |
 |---|---|
+| [cluster.mbt](cluster.mbt)、[cluster_validation.mbt](cluster_validation.mbt)、[cluster_policy.mbt](cluster_policy.mbt) | M2 增量模型、全量校验和按命名空间分桶的求值。回归见 [cluster_test.mbt](cluster_test.mbt)。保留 policy.mbt 的公共证据收集逻辑和旧式资源名 |
 | [model.mbt](model.mbt)、[validation.mbt](validation.mbt) | 公开类型、快照与查询校验。检查[错误分类和定位](validation_test.mbt) |
 | [policy.mbt](policy.mbt) | 单查、批量和双侧证据。核对[基础规则](policy_test.mbt)、[批量一致性](batch_test.mbt)与[组合矩阵](matrix_test.mbt) |
 | [manifest/parse.mbt](manifest/parse.mbt)、[manifest/rules.mbt](manifest/rules.mbt)、[manifest/yaml.mbt](manifest/yaml.mbt) | YAML、策略转换与诊断。两条入口共用本仓 [internal/syntax](internal/syntax/labels.mbt)。保留[清单回归](manifest/manifest_test.mbt)中的防截断、空键和歧义值检查 |
 | [cmd/netpol/main.mbt](cmd/netpol/main.mbt) | 仅处理参数、离线文件、输出与退出码。错误诊断保持单行，见 [CLI 测试](cmd/netpol/main_wbtest.mbt) |
 
 - 核心算法、语义和关键测试使用 MoonBit。只通过 Mooncakes 正式包 `Dieci-Faust/moon_fwcheck@0.3.0` 的公开根包复用能力。禁止导入上游 internal、路径替代、复制或修改主仓源码、依赖其他配套仓。上游能力缺口先记录最小签名、用例和兼容性。
-- 限定单命名空间、不同普通 Pod、显式 `policyTypes`、空选择器或 `matchLabels`、TCP 数字端口。先校验整个快照，再校验查询。保留完整性声明，区分已知空标签和未知标签。`Invalid`、`Unsupported`、`Incomplete` 都要保留位置和原因，不能推断成确定裁决。
+- 旧入口限定单命名空间、空选择器或 `matchLabels`。两种入口都只分析不同普通 Pod、显式 `policyTypes`、TCP 数字端口。先校验整个快照，再校验查询。保留完整性声明，区分已知空标签和未知标签。`Invalid`、`Unsupported`、`Incomplete` 都要保留位置和原因，不能推断成确定裁决。
 - 同方向取允许规则的并集，源出站与目的入站取交集。保留两侧所有选中策略及位置，每条规则恰有一次命中或未命中记录。结果与证据只读。批量缓存按 Pod 和方向划分，仅限本次调用。查询失败不返回部分结果。
 - 仅使用附件或合成清单。不得读取主机规则或集群凭据，不连接或更改集群，不修改网络或主动发包。推送、打标签、发布及向外发送材料须有明确授权。
+
+### M2 复查重点
+
+- 打包检查对照源码目录核验许可证、CLI、两份夹具、文档、MoonBit 源码和生成接口是否齐全，逐项检查内容。增加包目录或更换示例清单时同步维护 `check-consumer.py` 的必需文件与目录列表。
+- 在根目录运行 `moon package --list --frozen`，再运行 `python -X utf8 .github/scripts/check-consumer.py`（Unix 可用 `python3`）。脚本从包内 README 提取 MoonBit 调用，先核对注册表 0.1.0 的声明和旧调用，再仅把解压后的候选模块与调用方放进临时 workspace。检查实用版本与依赖来源、两端新旧示例。该步骤不能替代正式发布后的注册表安装。新版本发布时同步复核脚本中的基线和安装命令。
+- 覆盖率统计使用干净目录。若工作区内另有同一模块的解压副本及覆盖记录，`moon coverage analyze` 可能混入相同文件标识的其他记录。可在独立目录解压本次候选包，运行 `moon check` 后再采集，无需改动其他副本。
+- `parse_cluster` 保存缺失的标签，`ClusterSnapshot.validate` 和所有求值入口拒绝不完整的快照。每个 Namespace 和 Pod 必须有已知标签，未查询对象也检查。按命名空间索引，缓存键含完整身份并分方向。在单次调用之外不保留。矩阵只预解析一次各端点，逐格仍重算对端和端口。
+- 保留旧单空间夹具中省略 Namespace 标签的输入。它在旧入口有效，M2 矩阵必须拒绝。验证新模式请用 `fixtures/cross.yaml`，4 个 Pod 的有向矩阵每端口 12 格。最终独立审查与干净包结果见[开发日志](docs/development-log.md)。
+- 旧 `parse` 先拒绝扩展再投影。不要绕过这个检查。对照 [M2 清单测试](manifest/cluster_test.mbt) 保留 `1__2`、`1e_2` 和 `4_43` 的回归。两条 CLI 路径都应在全部结果成功后才打印。
+- [审计回归](manifest/audit_test.mbt)同时核对新旧入口。Guard 在事件层区分裸空节点、显式空值与引号字符串，按原始文档、映射键和列表下标恢复差异。只跳过空文档。不要将空值 peer 选择器转为 `{}`，不要把未知标签转为已知空集合。保留日期原串，依据见[设计文档](docs/design.md)。禁止大小写变体遮蔽所读的 metadata 字段或 Pod 的 hostNetwork，标签键仍区分大小写。
+- [表达式枚举](m2_expressions_test.mbt)与[矩阵上界](matrix_limits_wbtest.mbt)随根模块测试执行。运行 `node .github/scripts/mutations.mjs` 在隔离副本验证 Wasm、JS 各 28 项变异。只认指定测试的目标断言失败，编译错误、过滤不到测试或靶点消失均视为脚本失败。更改源码时同步检查靶点唯一性。
+- 以 CI 的 `1.0.0-rc1+3c0520448` 复核格式及 `.mbti`。rc3 更改生成文件首行，不能据此认定接口变化。运行 `moon coverage analyze -- -f full_summary` 取覆盖点，`moon coverage analyze -- -f cobertura -o _build/coverage.xml` 取行覆盖率。保持 M1 和 M2 各自的基准口径，跟踪 M1 Wasm 耗时波动。
 
 ## Playgrounds 示例的边界
 
@@ -44,8 +61,8 @@
 1. 先按规范手写预期和失败样例，再添加结构化测试与清单回归。不能用实现输出反填预期。
 2. 在仓库根目录执行 `moon tree --json`，核对除本地根模块外的依赖均来自 `registry`，版本与 [moon.mod](moon.mod) 一致。索引缺失时先执行 `moon update`。首次构建先运行 `moon check` 安装依赖。
 3. 执行 `moon fmt --check`，按 [README 的构建与验证](README.md#构建与验证)运行 Wasm、JS 的检查、构建和测试。改动 MoonBit 源码时先执行 `moon fmt`。用 `moon info --target js` 复核[根包](pkg.generated.mbti)与[清单包](manifest/pkg.generated.mbti)的公开接口，不手改生成文件。
-4. 两个后端分别核对 CLI 三项矩阵、单查和省略 `--complete` 的失败样例。修改判定逻辑时复核[外部离线对照](docs/comparison.md)，仅改源码不会触发独立对照工作流。涉及性能时分别执行 `moon bench . --target js --release` 和 `moon bench . --target wasm --release`，记录[基准](evaluate_bench_test.mbt)的样本与波动。
-5. 同步两份文档和开发日志。每个小节交给三位子智能体交叉评审。优化型评估成本与可维护性，审查型核对语义、接口与范围，独立验证型用干净副本或消费者复现。修复后复测并复核实际变更，再推进下一节。
+4. 两个后端分别核对旧 CLI 三项矩阵、单查和省略 `--complete` 的失败样例。用 fixtures/cross.yaml 核对 12 格矩阵、同名 Pod、批量末项错误和单行诊断。源码、脚本、夹具等变更已配置在 push 和 pull_request 触发[外部离线对照](docs/comparison.md)，三组分别为 72、192、96 项。性能复验分别执行 `moon bench . --target js --release --frozen --no-parallelize` 和对应的 wasm 命令，记录样本与波动，包含[完整矩阵](matrix_bench_test.mbt)。
+5. 核对上述五份文档。每个小节交给三位子智能体交叉评审。优化型评估成本与可维护性，审查型核对语义、接口与范围，独立验证型用干净副本或消费者复现。修复后复测并复核实际变更，再推进下一节。
 6. 提交前执行以下检查。确认暂存区包含两份文档的相关更新，逐项核对命令、路径、承诺的输出和版本。排除构建产物、缓存、个人路径与凭据。
 
 ```sh

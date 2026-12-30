@@ -4,12 +4,68 @@
 
 [Mooncakes 0.1.0](https://mooncakes.io/docs/Dieci-Faust/moon_netpol) · [三平台 CI](https://github.com/Dieci-Faust/Moon-Netpol/actions/workflows/ci.yml) · [MIT 许可](LICENSE)
 
-**使用前请确认快照完整。** 只有在提供相关 Pod 和该命名空间的全部 NetworkPolicy 后，才能指定 `--complete` 或 `complete=true`。工具无法自行确认完整性。结果只说明策略是否允许发起连接，无法证明端口在监听、Service 转发正确或网络实际可达。
+**0.2.0 发布候选，尚未发布到 Mooncakes。** 以上简介与下方安装命令对应已发布的 0.1.0。候选源码新增跨命名空间分析、`namespaceSelector`、`matchExpressions`、批量查询与矩阵。旧的单空间接口仍可使用。
+
+**使用前请确认快照完整。** 只有在提供相关 Pod 和所涉及命名空间的全部 NetworkPolicy 后，才能指定 `--complete` 或 `complete=true`。工具无法自行确认完整性。结果只说明策略是否允许发起连接，无法证明端口在监听、Service 转发正确或网络实际可达。
 
 - 想分析 YAML 文件，先[运行命令行示例](#命令行示例)。
 - 想在 MoonBit 项目中调用，直接[安装库并运行示例](#安装库并运行示例)。
 - 想对照 NetworkPolicy 和 iptables 的结果，运行 [Playgrounds 联合示例](#playgrounds-联合示例)。
 - 想确认清单能否分析，查看[支持范围](#支持范围)和[退出码](#退出码)。
+
+## 跨命名空间分析（0.2.0 候选）
+
+使用包含 [双命名空间清单](fixtures/cross.yaml) 的候选源码，在模块根目录执行单查、批量和矩阵分析。首次使用时先安装 [MoonBit](https://www.moonbitlang.com/download/) 并运行 `moon update`。仅安装 0.1.0 无法运行本节示例。
+
+```sh
+moon run cmd/netpol --target wasm -- fixtures/cross.yaml --complete red/p blue/q 443
+moon run cmd/netpol --target wasm -- fixtures/cross.yaml --complete --batch red/p blue/q 443 blue/p blue/q 443 red/p blue/q 80
+moon run cmd/netpol --target wasm -- fixtures/cross.yaml --complete --matrix 443
+```
+
+| 批量查询 | 出站 | 入站 | 结论 |
+|---|---|---|---|
+| red/p → blue/q 443 | red/gate 规则 0 命中 | blue/gate 规则 0 命中 | ALLOW |
+| blue/p → blue/q 443 | 未隔离 | 对端所在空间不符合条件 | DENY |
+| red/p → blue/q 80 | 端口不符 | 端口不符 | DENY |
+
+`red/gate@doc[7].spec.egress matched=[0]` 指第 7 份文档中 red/gate 的第 1 条出站规则。策略只选择本空间的 Pod。两侧均给出全部选中策略的规则级证据。批量按三元组顺序返回，任一项失败只输出一行诊断。矩阵按清单中的源 Pod、目的 Pod 顺序列出所有不同身份的有向对，跳过自身。这里 4 个 Pod 共 12 行，443 端口有 8 项允许。少于两个 Pod 时无输出。矩阵会在内存中保留全部证据，行数为 n × (n − 1)，大型快照宜按需分批查。
+
+使用 `ClusterSnapshot` 时，每个命名空间都要提供 Namespace 对象。显式声明全部相关 Pod 和每个空间的全部策略齐备，所有 Namespace 和 Pod 都要填写标签。`labels: {}` 表示已知为空，省略表示未知，会停止整批分析。Namespace 的 `kubernetes.io/metadata.name` 由名称补齐，显式值冲突会报错。
+
+旧示例 `fixtures/policies.yaml` 的 Namespace 省略了标签。直接对它运行 `--matrix` 会返回 `INCOMPLETE doc[1].metadata.labels`。只有确认它没有其他标签时，才可在该 Namespace 的 `metadata` 中补写 `labels: {}`。
+
+结构化调用用 `NamespacedName` 的 `namespace_name` 和 `name` 区分同名对象。`evaluate_scoped` 和 `evaluate_scoped_many` 返回与旧接口相同的裁决类型，证据里的策略名写成 `namespace/name`。同一 peer 中的命名空间和 Pod 条件必须同时成立。不同 peer 只需一个匹配。只有 Pod 条件时限定策略所在空间，空 namespaceSelector 可跨所有空间。
+
+选择器的 `matchLabels` 与所有 `matchExpressions` 同时生效。已知标签中缺键符合 `NotIn` 和 `DoesNotExist`，不符合 `In` 和 `Exists`。空字符串是一个值。`In`、`NotIn` 的 `values` 必须含至少一个字符串，存在性条件可省略 `values` 或填写 `[]`。例如下面这条 peer 要求命名空间位于 east，Pod 的 role 为 client，且 mark 缺失或值不为 stop。
+
+```yaml
+- namespaceSelector:
+    matchLabels: {zone: east}
+  podSelector:
+    matchLabels: {role: client}
+    matchExpressions:
+    - {key: mark, operator: NotIn, values: [stop]}
+```
+
+源码版的 MoonBit 调用沿用下文的两个导入。在可抛出 `@netpol.Problem` 的函数内，令 `text` 为清单的 UTF-8 文本。
+
+```moonbit
+let data = @manifest.parse_cluster(text, complete=true)
+let q : @netpol.ScopedQuery = {
+  source: { namespace_name: "red", name: "p" },
+  destination: { namespace_name: "blue", name: "q" },
+  port: 443,
+}
+let one = @netpol.evaluate_scoped(data, q)
+let batch = @netpol.evaluate_scoped_many(data, [q, { ..q, port: 80 }])
+let matrix = @netpol.evaluate_matrix(data, 443)
+println(one.allowed())
+println(batch[1].allowed())
+println(matrix.length())
+```
+
+用上面的清单会依次输出 `true`、`false`、`12`。矩阵的每个 `MatrixCell` 绑定 `query` 和 `decision`。解析保留未知状态，可单独调用 `data.validate()`，每次求值也会校验。更多例子见[结构化测试](cluster_test.mbt)与[清单测试](manifest/cluster_test.mbt)。
 
 ## 命令行示例
 
@@ -54,13 +110,13 @@ moon run cmd/netpol --target wasm -- fixtures/policies.yaml --complete batch api
 | 退出码 | 结果 | 常见情况 |
 |---:|---|---|
 | 0 | ALLOW 或 DENY | 得到确定的策略裁决 |
-| 2 | INVALID | 文件读取失败、非法 YAML、重复名称、端口越界 |
+| 2 | INVALID | 文件读取失败、非法 YAML、同空间内同类对象重名、非法表达式或端口越界 |
 | 3 | UNSUPPORTED | 命名端口、未支持的选择器、隐式策略方向 |
-| 4 | INCOMPLETE | 未声明快照完整、查无 Pod、查询端标签未知 |
+| 4 | INCOMPLETE | 未声明快照完整、查无 Pod、标签未知或 M2 缺少 Namespace |
 
 ## 安装库并运行示例
 
-在已有 MoonBit 模块根目录执行以下命令。新建示例项目时，先执行 `moon new netpol_demo --user scratch` 和 `cd netpol_demo`。只需直接依赖 Moon-Netpol，Mooncakes 会自动解析 Moon-Fwcheck。
+以下示例使用已发布的 0.1.0，同样适用于 0.2.0 候选的兼容入口。在已有 MoonBit 模块根目录执行以下命令。新建示例项目时，先执行 `moon new netpol_demo --user scratch` 和 `cd netpol_demo`。只需直接依赖 Moon-Netpol，Mooncakes 会自动解析 Moon-Fwcheck。
 
 ```sh
 moon add Dieci-Faust/moon_netpol@0.1.0
@@ -157,7 +213,7 @@ moon -C examples/playgrounds run . --target wasm
 
 ## 支持范围
 
-以 Kubernetes v1.34.0 的 `networking.k8s.io/v1` 为基准，假定 CNI 执行标准策略。只校验模型使用的字段，完整的 Kubernetes API 校验仍由 API Server 负责。
+以 Kubernetes v1.34.0 的 `networking.k8s.io/v1` 为基准，假定 CNI 执行标准策略。只校验模型使用的字段，完整的 Kubernetes API 校验仍由 API Server 负责。下表为 0.1.0 和旧调用方式。使用 M2 时，对象和选择器按上面的源码版说明处理，方向、端口和规则语义不变。
 
 | 条件 | 当前行为 |
 |---|---|
@@ -167,7 +223,24 @@ moon -C examples/playgrounds run . --target wasm
 | 方向规则 | `policyTypes` 已声明 Ingress 时，省略 `ingress` 或写 `ingress: []` 都不会授予入站许可。`ingress: [{}]` 则允许所有入站对端和端口。出站同理 |
 | 单条规则 | 省略对端或端口字段，或显式写空列表（如 `from: []`、`ports: []`），对应条件不限。只有键名的 `ports:` 无效 |
 
-暂不支持跨命名空间、`namespaceSelector`、`matchExpressions`、`ipBlock`、`endPort`、命名端口、其他协议、Pod 自身通信和 `hostNetwork: true`。遇到无法解释的策略会停止分析整个清单。
+单空间的 `parse` 仍拒绝多空间、实际使用的 `namespaceSelector` 和 `matchExpressions`。两种入口均不支持 `ipBlock`、`endPort`、命名端口、其他协议、Pod 自身通信和 `hostNetwork: true`。遇到无法解释的策略会停止分析整个清单。
+
+### 源码版的 YAML 输入边界
+
+两种入口都跳过仅有分隔符或注释的空文档。证据仍按原始文档编号。只有空文档时返回 INCOMPLETE。根节点写成 `null`、空字符串或数组均为 INVALID。请使用规范的字段名和字符串键，避免同时写 `labels` 与 `Labels` 或将 `hostNetwork` 写成 `HostNetwork`。标签键本身区分大小写。
+
+显式空值可写成 `null`、`Null`、`NULL` 或 `~`。只有键而未填写值的 `ports:` 等形式仍会报错。
+
+| 输入 | 含义 |
+|---|---|
+| `ingress: null` 且声明 Ingress | 已隔离，没有允许规则。出站同理 |
+| 规则中的 `from: null`、`to: null`、`ports: null` | 该条件不限。协议空值默认 TCP，端口号空值不限 TCP 端口 |
+| 策略的 `podSelector: null` | 选择本命名空间所有 Pod |
+| peer 中的选择器为空值 | 视为缺席。至少要有一个非空值选择器。只有 `podSelector: {}` 时仍限本空间，`namespaceSelector: {}` 才能选择全部空间 |
+| `matchLabels`、`matchExpressions` 或 `values` 为空值 | 按省略处理。`In`、`NotIn` 仍要求非空列表 |
+| `metadata.labels: null` | 标签未知。确认没有标签时写 `labels: {}`。单个标签值不接受空值，空字符串请写 `""` |
+
+数值限制是本工具的输入约定。TCP 端口推荐写 `443`，也可写 `4_43`。`0443`、`+443`、`0x1bb` 返回 UNSUPPORTED（3）。`443.0`、`"443"`、`++443`、`1__2`、`1e_2` 返回 INVALID（2）。数字形式的标签键和值请加引号。日期标签 `2024-01-01` 保留原字符串，带冒号的日期时间不符合标签语法。见[输入回归](manifest/audit_test.mbt)。
 
 **YAML 格式** 使用 UTF-8 多文档 YAML，可带一个文件开头的 BOM。建议使用 LF 或 CRLF。易歧义的字符串请加引号。解析器限制锚点、别名、标签标记、合并键、歧义标量和超过 64 层的嵌套。原始 U+0085、U+2028、U+2029 返回 UNSUPPORTED，非法原始控制字符和 `++443` 这样的端口返回 INVALID。详见[清单测试](manifest/manifest_test.mbt)。
 
@@ -191,7 +264,11 @@ moon install ./cmd/netpol --bin ./_build/bin
 ./_build/bin/netpol fixtures/policies.yaml --complete web api 443
 ```
 
+如需从源码复验候选包，先运行 `moon package --list --frozen`，再用 Python 3 运行 `python -X utf8 .github/scripts/check-consumer.py`。脚本检查包内文件与公开接口，并在临时目录用 Wasm 和 JS 执行本文的新旧示例。首次运行需要获取注册表中的 0.1.0 及其依赖。
+
 0.1.0 发布时，Wasm、JS 和 Windows Native 各通过 37 项测试。[判定矩阵](matrix_test.mbt)覆盖 512 组组合。[独立离线对照](docs/comparison.md)中，72 项最终裁决均与手写预期和 netpol-analyzer v1.4.4 一致。对照范围限于双方支持的合成清单，未进行集群或 CNI 实测。
+
+M2 本地验证中，三个后端各通过 64 项测试。[独立小域模型](m2_model_test.mbt)核对 3,072 次双侧证据与裁决，[表达式真值表](m2_expressions_test.mbt)覆盖 2,304 组组合。[外部离线对照](docs/comparison.md)保留原有 72 项，另有跨空间 192 项及 YAML 输入 96 项，均与手算和参考工具的最终裁决一致。[开发日志](docs/development-log.md)列出覆盖率、性能、已修复的反例和未测范围。
 
 ## 项目资料
 

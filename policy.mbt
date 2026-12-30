@@ -45,6 +45,44 @@ fn select_policies(
 }
 
 ///|
+fn port_matches(ports : Array[Port], port : Int32) -> Bool {
+  ports.is_empty() ||
+  ports.any(p => p.protocol.contains(Tcp) && p.range.contains_port(port))
+}
+
+///|
+/// Record every rule once, with the same evidence vocabulary in both APIs.
+fn record_rule(
+  hits : Array[Int32],
+  misses : Array[RuleMiss],
+  j : Int32,
+  peer_ok : Bool,
+  port_ok : Bool,
+) -> Unit {
+  match (peer_ok, port_ok) {
+    (true, true) => hits.push(j)
+    (true, false) => misses.push(RuleMiss::PortMismatch(j))
+    (false, true) => misses.push(RuleMiss::PeerMismatch(j))
+    (false, false) => misses.push(RuleMiss::PeerAndPortMismatch(j))
+  }
+}
+
+///|
+fn rule_evidence(
+  policy : String,
+  location : String,
+  hits : Array[Int32],
+  misses : Array[RuleMiss],
+) -> Evidence {
+  {
+    policy,
+    location,
+    matched_rules: ReadOnlyArray::from_array(hits[:]),
+    missed_rules: ReadOnlyArray::from_array(misses[:]),
+  }
+}
+
+///|
 fn side(
   selected : Array[Selection],
   peer : Map[String, String],
@@ -57,23 +95,9 @@ fn side(
     for j, rule in rules {
       let peer_ok = rule.peers.is_empty() ||
         rule.peers.any(s => matches(s, peer))
-      let port_ok = rule.ports.is_empty() ||
-        rule.ports.any(p => {
-          p.protocol.contains(Tcp) && p.range.contains_port(port)
-        })
-      match (peer_ok, port_ok) {
-        (true, true) => hits.push(j)
-        (true, false) => misses.push(RuleMiss::PortMismatch(j))
-        (false, true) => misses.push(RuleMiss::PeerMismatch(j))
-        (false, false) => misses.push(RuleMiss::PeerAndPortMismatch(j))
-      }
+      record_rule(hits, misses, j, peer_ok, port_matches(rule.ports, port))
     }
-    Evidence::{
-      policy: policy.name,
-      location: policy.location,
-      matched_rules: ReadOnlyArray::from_array(hits[:]),
-      missed_rules: ReadOnlyArray::from_array(misses[:]),
-    }
+    rule_evidence(policy.name, policy.location, hits, misses)
   })
   { selected: evidence, }
 }

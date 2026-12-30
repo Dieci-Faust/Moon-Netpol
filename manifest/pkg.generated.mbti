@@ -8,6 +8,8 @@ import {
 // Values
 pub fn parse(String, complete~ : Bool) -> @moon_netpol.Snapshot raise @moon_netpol.Problem
 
+pub fn parse_cluster(String, complete~ : Bool) -> @moon_netpol.ClusterSnapshot raise @moon_netpol.Problem
+
 // Errors
 
 // Types and methods
