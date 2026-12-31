@@ -1,20 +1,37 @@
 # Moon-Netpol 维护与交接
 
-[M2.1–M2.5](ROADMAP.md) 进入 [0.2.0 候选复核 #2](https://github.com/Dieci-Faust/Moon-Netpol/issues/2)。模块版本用于候选打包，Mooncakes 仍为 0.1.0。先读[独立预期](docs/m2-oracle.md)。每次变更同步 README、agent、ROADMAP、docs/design 和 docs/development-log。保留 0.1.0 兼容入口、示例独立依赖与远端发布状态。未获授权不得提交、推送、发布、改远端简介或关闭议题。
+## 下一位 AI 从这里开始
+
+**0.2.0 发布检查。** M2.1–M2.5 已实现，[议题 #2](https://github.com/Dieci-Faust/Moon-Netpol/issues/2) 五项验收已通过。第二轮外审 D2–D5 修正见 [01d12ac](https://github.com/Dieci-Faust/Moon-Netpol/commit/01d12ac1fae1bd169d920aafe8635d77d8d6f661)。D1 已将 README、模块简介和安装命令切换到 0.2.0，旧接口仍以 0.1.0 为对照。以注册表索引和[发布日志](docs/development-log.md)确认实际发布与安装结果。
+
+1. **先定位版本。** 运行下列只读命令。保留工作树中的本地改动，按提交核对 CI。
+
+   ```sh
+   git status -sb
+   git log -3 --oneline
+   git ls-remote origin refs/heads/main refs/heads/ci/m2-0.2.0-rc1
+   gh issue view 2
+   gh run list --commit "$(git rev-parse HEAD)"
+   ```
+
+2. **区分交付物。** 修订候选 01d12ac 的[三平台 CI](https://github.com/Dieci-Faust/Moon-Netpol/actions/runs/52656304798)和[离线对照与变异](https://github.com/Dieci-Faust/Moon-Netpol/actions/runs/52656304746)均通过。该提交的 Wasm、JS、Windows Native 各 79 项测试通过，外部对照 408 项一致，Wasm、JS 各检出 33 项变异。审阅用源码 ZIP 有 62 个文件，Mooncakes 候选包有 46 个。校验值分别记录，不能混用。
+3. **按授权范围操作。** 按[发布与复验](#发布与复验)核对注册表。已发布的版本只做重装复验。提交、推送、修改远端简介、发布、打标签和关闭议题均按当前用户授权执行，历史授权不自动延续到下一版本。
+
+后续开发按[路线跟踪 #1](https://github.com/Dieci-Faust/Moon-Netpol/issues/1)另行决定。若用户指定 [M2.6.1 #3](https://github.com/Dieci-Faust/Moon-Netpol/issues/3)，先固定 Namespace、Pod 身份和有效标签，手算两版策略对显式查询的影响，分列最终许可、单侧许可、隔离和证据变化。不要自行启动 #3–#7 或将这些功能并入 0.2.0。
 
 **每次更新项目都要同步更新 [README.md](README.md) 和 [agent.md](agent.md)。** 在本次变更中完成两份文档的修订，交叉评审和提交前都要核对。项目简介保持中文。
 
 ## 接手时先确认
 
-- 当前已发布 [Mooncakes 0.1.0](https://mooncakes.io/docs/Dieci-Faust/moon_netpol)，对应 M1.2。发布源码为 [`51e5b57`](https://github.com/Dieci-Faust/Moon-Netpol/commit/51e5b579568016f571adb58e6877a1ec5fab4aac)。仓库文档可以先于已发布包更新。版本、实测范围和校验值见[开发日志](docs/development-log.md)。
-- [Playgrounds 联合示例](https://github.com/Dieci-Faust/Moon-Netpol/tree/main/examples/playgrounds)已接入 v0.9.0 发布的编辑器引擎。入口在本仓独立示例中，未修改 Playgrounds 或其 VS Code 扩展。M3 及后续范围待用户决定。
-- 先看 `git status -sb`、最近提交和用户当前目标，再读 [README](README.md)、[设计与手写预期](docs/design.md)、[路线图](ROADMAP.md)和[开发日志](docs/development-log.md)。区分仓库现状、已发布行为和计划功能。
+- 兼容基线为 [Mooncakes 0.1.0](https://mooncakes.io/docs/Dieci-Faust/moon_netpol)，对应 M1.2。发布源码为 [`51e5b57`](https://github.com/Dieci-Faust/Moon-Netpol/commit/51e5b579568016f571adb58e6877a1ec5fab4aac)。仓库文档可以先于已发布包更新。版本、实测范围和校验值见[开发日志](docs/development-log.md)。
+- [Playgrounds 联合示例](https://github.com/Dieci-Faust/Moon-Netpol/tree/main/examples/playgrounds)已接入注册表的 `fwcheck_vscode@0.1.0` 编辑器引擎。入口在本仓独立示例中，未修改 Playgrounds 或其 VS Code 扩展。M3 及后续范围待用户决定。
+- 结合用户当前目标阅读 [README](README.md)、[设计与手写预期](docs/design.md)、[独立预期](docs/m2-oracle.md)、[路线图](ROADMAP.md)和[开发日志](docs/development-log.md)。区分仓库现状、已发布行为和计划功能。
 
 ## 每次变更同步哪些文档
 
 | 文件 | 读者与更新内容 |
 |---|---|
-| [README.md](README.md) | 面向使用者。更新与本次工作相关的安装、示例、输出、接口、限制或验证结论。安装命令只指向已发布版本，未发布的变化明确标注 |
+| [README.md](README.md) | 面向使用者。更新与本次工作相关的安装、示例、输出、接口、限制或验证结论。对外安装命令指向已发布版本，正式发布时同步核对模块版本，未发布的变化明确标注 |
 | [agent.md](agent.md) | 面向接手者。同步当前阶段、实现入口、约束、检查方法和遗留事项。保留本节的每次更新要求 |
 | [开发日志](docs/development-log.md)、[路线图](ROADMAP.md)、[设计文档](docs/design.md) | 分别同步实际修改与复验记录、阶段验收状态、语义约定和手写预期 |
 
@@ -75,6 +92,8 @@ git diff --cached --check
 
 ## 发布与复验
 
-1. 明确授权和版本后，从干净副本检查版本、中文简介、[MIT 许可证](LICENSE)、依赖树和[三平台 CI](https://github.com/Dieci-Faust/Moon-Netpol/actions/workflows/ci.yml)。有 C 工具链时复测 Native 和本地 CLI 安装。
-2. 依次执行 `moon check`、`moon package --list --frozen`、`moon publish --dry-run`。在 moon 0.1.20261126 上，发布检查会新建解压目录，给 publish 加 `--frozen` 会阻止安装依赖。预检通过不代表已发布。
-3. 正式发布后，核对注册表索引、中文简介与压缩包校验值。在无 `moon.work` 的新模块按 [README 示例](README.md#安装库并运行示例)重新安装，检查直接与传递依赖的来源，验证示例及错误分支，再同步 README、本文和开发日志。
+1. **确认发布对象。** 先用 `moon update` 核对注册表。若 0.2.0 已发布，核对实际包并转入安装复验，避免重复发布。否则以获准的候选提交为起点，检查版本、[MIT 许可证](LICENSE)、依赖树与本地改动。模块版本已是 0.2.0。
+2. **核对简介与安装。** README 首段、`moon.mod` 的 description 和 GitHub 中文简介应一致说明跨命名空间能力。同步五份文档。保留 [check-consumer.py](.github/scripts/check-consumer.py) 的 `BASELINE = "0.1.0"` 用于旧版 API，安装命令单独对照模块版本。保留三段 MoonBit 示例及独立 Playgrounds 的旧版依赖。发布前不要声称新包已可安装。
+3. **复验最终提交。** 在干净副本按上节执行检查、测试和 CLI 回归，有 C 工具链时补 Native 与本地安装。依次执行 `moon check`、`moon package --list --frozen`、`python -X utf8 .github/scripts/check-consumer.py`。按最终 SHA 核对两套 CI。仅改文档时[对照工作流](.github/workflows/compare.yml)可能不触发，可在获准的候选分支手动运行。
+4. **预检与发布。** 获授权后在同一干净副本执行 `moon publish --dry-run`。moon 0.1.20261126 会新建解压目录，给 publish 加 `--frozen` 会阻止安装依赖。预检失败先修复复验。仅在明确获准正式发布且预检通过后执行 `moon publish`。
+5. **从注册表验收。** 更新索引，核对版本、简介和包校验值。在没有 `moon.work` 的新模块中运行 `moon add Dieci-Faust/moon_netpol@0.2.0` 和 `moon tree --json`。确认直接与传递依赖均来自 registry。按 [README](README.md) 在 Wasm、JS 复验单空间输出 `true / false / 0` 和双空间输出 `true / false / 12`，并检查三类错误。记录实测结果及失败项，按授权处理 #2。

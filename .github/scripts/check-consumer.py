@@ -96,7 +96,8 @@ def verify(work):
 
     readme = (candidate / "README.md").read_text(encoding="utf-8")
     scoped, package, legacy = re.findall(r"```moonbit\n(.*?)```", readme, re.S)
-    require(f"moon add {LIB}@{BASELINE}" in readme, "Check the documented baseline")
+    require(f"moon add {LIB}@{version}" in readme.splitlines(),
+            f"README must install {LIB}@{version}")
     caller = work / "caller"
     caller.mkdir()
     (caller / "moon.mod").write_text(

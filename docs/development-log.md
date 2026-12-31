@@ -1,5 +1,17 @@
 # 开发日志
 
+## 2026-12-31 · 0.2.0 正式版安装说明与兼容性检查
+
+从[修订候选 01d12ac](https://github.com/Dieci-Faust/Moon-Netpol/commit/01d12ac1fae1bd169d920aafe8635d77d8d6f661)继续。更新索引时注册表只有 0.1.0。README 首段和模块简介同步说明跨命名空间能力，补齐新版接口表和 YAML 输入边界链接。安装命令按模块版本检查完整行，独立调用方仍用 0.1.0 检查旧接口，再以临时工作区验证本地包。Playgrounds 继续从注册表安装 0.1.0，未更改 MoonBit 实现或依赖。
+
+候选修订后再次在 Windows 上用 MoonBit RC3 干净副本验证 Wasm、JS。每端根模块 79/79、Playgrounds 11/11，示例四行与手写预期逐字节相同。每端另核对 22 项 CLI，包括矩阵、策略换序、批量末项失败及单行诊断。安装说明切换后用 CI 固定的 RC1 验证格式、46 个包文件、旧版 API 与两端新旧示例。正式发布、包摘要和无工作区安装结果另行记录。
+
+## 2026-12-29 · 0.2.0 发布准备交接
+
+已核对 [01d12ac](https://github.com/Dieci-Faust/Moon-Netpol/commit/01d12ac1fae1bd169d920aafe8635d77d8d6f661) 的[三平台 CI](https://github.com/Dieci-Faust/Moon-Netpol/actions/runs/52656304798)和[外部对照与变异](https://github.com/Dieci-Faust/Moon-Netpol/actions/runs/52656304746)，两套均通过。[议题 #2](https://github.com/Dieci-Faust/Moon-Netpol/issues/2) 五项已勾选，仍开放。交接时 `main` 为 `b72324e`，更新 Mooncakes 索引后仅见 0.1.0。下一步见[维护交接](../agent.md#发布与复验)。
+
+本地按该提交导出的 `Moon-Netpol-0.2.0-01d12ac-source.zip` 共 62 个文件，SHA-256 为 `7519eecb42e16b640aa9119eb0eb275caaf8c6e102554ae76562e87be8429e84`。此值只适用于这份本地源码 ZIP。GitHub 自动生成的归档和 46 项 Mooncakes 候选包需分别核对。以上提交和测试记录均早于本次交接文档修订。
+
 ## 2026-12-29 · 第二轮外审与候选修订 #2
 
 报告对应的 61 文件源码包 SHA-256 为 `ae7bf2f7f7628f915a84d702946795167be16996e67a1e7f62a53c56a269d41f`。与[首个候选提交](https://github.com/Dieci-Faust/Moon-Netpol/commit/b02e1be5ed6387d97a2bcf98d8032faff1b94e9f)的 62 文件源码包逐项核对，差异为五份文档、moon.mod、主 CI 和新增的消费者脚本。两份包中的 MoonBit 实现相同。首个候选的[三平台构建](https://github.com/Dieci-Faust/Moon-Netpol/actions/runs/52654006946)及[离线对照](https://github.com/Dieci-Faust/Moon-Netpol/actions/runs/52654007006)均已通过，只证明该提交当时的验收范围。新增反例证实尚有漏检。
