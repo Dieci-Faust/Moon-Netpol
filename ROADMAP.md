@@ -1,6 +1,6 @@
 # Moon-Netpol 路线图
 
-[设计与验收表](docs/design.md) 和 [M2 手算预期](docs/m2-oracle.md) 是分阶段的依据。M1.2 已完成，[Mooncakes 0.1.0](https://mooncakes.io/docs/Dieci-Faust/moon_netpol) 已发布并通过[注册表安装复验](docs/development-log.md)。M2.1–M2.5 已实现并逐段复核。0.2.0 提供跨命名空间分析，保留原有单空间接口。见[测试与发布记录](docs/development-log.md)。
+[设计与验收表](docs/design.md) 和 [M2 手算预期](docs/m2-oracle.md) 是分阶段的依据。M1.2 对应 0.1.0。M2.1–M2.5 已随 [Mooncakes 0.2.0](https://mooncakes.io/docs/Dieci-Faust/moon_netpol) 发布，支持跨命名空间分析，保留原有单空间接口。见[注册表复验](docs/development-log.md)。
 
 | 阶段 | 范围 | 验收条件 |
 |---|---|---|
@@ -15,11 +15,11 @@
 | M3 · 地址条件 | 确定 IP 来源和观察点，评估用上游 IpRange 支持 ipBlock.except | 双栈、边界地址、例外与缺失地址均有手写预期，不凭标签虚构地址 |
 | M4 · 扩展对照 | 在 M1.2 基础上，为后续已支持的条件增加共同子集与差异样本 | 报告一致、差异、不可比较和未知的样本及原因，单列维护成本 |
 
-## 0.2.0 发布检查
+## 0.2.0 发布验收
 
 - 第二轮外审 D2–D5 已补回归并通过本地三端验证。两条入口校验策略和 Namespace 元数据，纠正裸空扩展的错误分类、查询语法与查找次序，缩小对普通字符串的误拒。外部对照共 408 项，变异每端 33 项。D1 已将 README 和模块简介切换到跨命名空间分析，安装命令指向 0.2.0，兼容性检查仍以 0.1.0 为基线。
 - 已补齐空文档、显式空值、日期与歧义字段回归。通过新旧入口对照保护单空间兼容性。新增表达式枚举、变异脚本、矩阵越界测试和分档基准，参考工具覆盖范围见[离线对照](docs/comparison.md)。
-- [候选复核 #2](https://github.com/Dieci-Faust/Moon-Netpol/issues/2) 五项验收已通过，议题仍开放。修订提交 `01d12ac` 的三平台 CI、外部对照、包文件完整性和干净包独立消费者均通过。[正式发布](agent.md#发布与复验)按最终提交复测，核对三处中文简介，执行服务端预检，发布后从注册表重装新旧调用方。
+- [候选复核 #2](https://github.com/Dieci-Faust/Moon-Netpol/issues/2) 五项验收已通过，议题仍开放。[发布提交 1da9afb](https://github.com/Dieci-Faust/Moon-Netpol/commit/1da9afbffd9a45e6b4a19899bd7bebb631d7dc84) 的三平台 CI、外部对照、包文件完整性和干净包独立消费者均通过。三处中文简介一致，正式发布后在独立模块从注册表重装，并在三个后端验证新旧调用和三类错误。
 - 按[路线跟踪 #1](https://github.com/Dieci-Faust/Moon-Netpol/issues/1)，后续候选先做 [M2.6.1 指定查询比较 #3](https://github.com/Dieci-Faust/Moon-Netpol/issues/3)，再做 [M2.6.2 全 TCP 目的端口比较 #4](https://github.com/Dieci-Faust/Moon-Netpol/issues/4)。两项均待用户决定。
 - [后续计划 #1](https://github.com/Dieci-Faust/Moon-Netpol/issues/1) 中的固定快照双版比较、地址条件、业务要求与报告联动不纳入 0.2.0。
 - 评估单空间与多空间实现共用更多逻辑、矩阵分块或流式输出。M3、NAT、命名端口、默认方向推导及更广的清单支持另行规划。当前不接在线集群、编辑器或网页，不自动发布。

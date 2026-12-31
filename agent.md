@@ -2,7 +2,7 @@
 
 ## 下一位 AI 从这里开始
 
-**0.2.0 发布检查。** M2.1–M2.5 已实现，[议题 #2](https://github.com/Dieci-Faust/Moon-Netpol/issues/2) 五项验收已通过。第二轮外审 D2–D5 修正见 [01d12ac](https://github.com/Dieci-Faust/Moon-Netpol/commit/01d12ac1fae1bd169d920aafe8635d77d8d6f661)。D1 已将 README、模块简介和安装命令切换到 0.2.0，旧接口仍以 0.1.0 为对照。以注册表索引和[发布日志](docs/development-log.md)确认实际发布与安装结果。
+**[Mooncakes 0.2.0](https://mooncakes.io/docs/Dieci-Faust/moon_netpol) 已发布并通过注册表安装复验。** 发布源码为 [1da9afb](https://github.com/Dieci-Faust/Moon-Netpol/commit/1da9afbffd9a45e6b4a19899bd7bebb631d7dc84)。M2.1–M2.5 已实现，外审 D1–D5 已处理。[议题 #2](https://github.com/Dieci-Faust/Moon-Netpol/issues/2) 五项验收已通过。保留 0.1.0 兼容基线，不重复发布 0.2.0。
 
 1. **先定位版本。** 运行下列只读命令。保留工作树中的本地改动，按提交核对 CI。
 
@@ -14,7 +14,7 @@
    gh run list --commit "$(git rev-parse HEAD)"
    ```
 
-2. **区分交付物。** 修订候选 01d12ac 的[三平台 CI](https://github.com/Dieci-Faust/Moon-Netpol/actions/runs/52656304798)和[离线对照与变异](https://github.com/Dieci-Faust/Moon-Netpol/actions/runs/52656304746)均通过。该提交的 Wasm、JS、Windows Native 各 79 项测试通过，外部对照 408 项一致，Wasm、JS 各检出 33 项变异。审阅用源码 ZIP 有 62 个文件，Mooncakes 候选包有 46 个。校验值分别记录，不能混用。
+2. **区分交付物。** 发布提交的[三平台 CI](https://github.com/Dieci-Faust/Moon-Netpol/actions/runs/52931641072)和[离线对照与变异](https://github.com/Dieci-Faust/Moon-Netpol/actions/runs/52931641104)均通过。Wasm、JS、Windows Native 各 79 项测试通过，外部对照 408 项一致，Wasm、JS 各检出 33 项变异。注册表包 46 个文件与发布提交逐项一致，校验值见[发布日志](docs/development-log.md)。不要混用 01d12ac 审阅源码 ZIP 的摘要。
 3. **按授权范围操作。** 按[发布与复验](#发布与复验)核对注册表。已发布的版本只做重装复验。提交、推送、修改远端简介、发布、打标签和关闭议题均按当前用户授权执行，历史授权不自动延续到下一版本。
 
 后续开发按[路线跟踪 #1](https://github.com/Dieci-Faust/Moon-Netpol/issues/1)另行决定。若用户指定 [M2.6.1 #3](https://github.com/Dieci-Faust/Moon-Netpol/issues/3)，先固定 Namespace、Pod 身份和有效标签，手算两版策略对显式查询的影响，分列最终许可、单侧许可、隔离和证据变化。不要自行启动 #3–#7 或将这些功能并入 0.2.0。
@@ -56,7 +56,7 @@ M2 的 `LabelSelector.validate` 统一检查每项表达式。保留同键重复
 
 ### M2 复查重点
 
-- [第二轮外审](docs/development-log.md)针对较早的源码包。复验以候选提交为准。两条 YAML 路径都要验证显式填写的策略和 Namespace 元数据。旧入口不要求提供 Namespace 标签，投影前仍需拒绝非法标签和冲突的名称标签。裸空扩展字段先报形状错误，保留旧 `matchExpressions: []` 的分类。
+- [第二轮外审](docs/development-log.md)针对较早的源码包。发布复验以 1da9afb 为准。两条 YAML 路径都要验证显式填写的策略和 Namespace 元数据。旧入口不要求提供 Namespace 标签，投影前仍需拒绝非法标签和冲突的名称标签。裸空扩展字段先报形状错误，保留旧 `matchExpressions: []` 的分类。
 - 结构化查询先验证两个端点的语法再查找对象。`lookup_namespace` 只做查找，调用方要确保身份已校验。新增前导零标量时同时对照 YAML v2 与 MoonBit 的实际解析，保留 `0_b_1` 标签键和 `0x0x1bb` 端口的回归。单个实例不可替代数值形状检查。
 - 打包检查对照源码目录核验许可证、CLI、两份夹具、文档、MoonBit 源码和生成接口是否齐全，逐项检查内容。增加包目录或更换示例清单时同步维护 `check-consumer.py` 的必需文件与目录列表。
 - 在根目录运行 `moon package --list --frozen`，再运行 `python -X utf8 .github/scripts/check-consumer.py`（Unix 可用 `python3`）。脚本检查候选版本、README 首段与模块简介，从包内 README 提取 MoonBit 调用，先核对注册表 0.1.0 的声明和旧调用，再仅把解压后的候选模块与调用方放进临时 workspace。检查实际版本与依赖来源、两端新旧示例。该步骤不能替代正式发布后的注册表安装。新版本发布时同步复核脚本中的 BASELINE、CANDIDATE 和安装命令。
@@ -66,7 +66,7 @@ M2 的 `LabelSelector.validate` 统一检查每项表达式。保留同键重复
 - 旧 `parse` 先拒绝扩展再投影。不要绕过这个检查。对照 [M2 清单测试](manifest/cluster_test.mbt) 保留 `1__2`、`1e_2` 和 `4_43` 的回归。两条 CLI 路径都应在全部结果成功后才打印。
 - [审计回归](manifest/audit_test.mbt)同时核对新旧入口。Guard 在事件层区分裸空节点、显式空值与引号字符串，按原始文档、映射键和列表下标恢复差异。只跳过空文档。不要将空值 peer 选择器转为 `{}`，不要把未知标签转为已知空集合。保留日期原串，依据见[设计文档](docs/design.md)。禁止大小写变体遮蔽所读的 metadata 字段或 Pod 的 hostNetwork，标签键仍区分大小写。
 - [表达式枚举](m2_expressions_test.mbt)与[矩阵上界](matrix_limits_wbtest.mbt)随根模块测试执行。运行 `node .github/scripts/mutations.mjs` 在隔离副本验证 Wasm、JS 各 33 项变异。只认指定测试的目标断言失败，编译错误、过滤不到测试或靶点消失均视为脚本失败。更改源码时同步检查靶点唯一性。
-- 以 CI 的 `1.0.0-rc1+3c0520448` 复核格式及 `.mbti`。rc3 更改生成文件首行，不能据此认定接口变化。运行 `moon coverage analyze -- -f full_summary` 取覆盖点，`moon coverage analyze -- -f cobertura -o _build/coverage.xml` 取行覆盖率。保持 M1 和 M2 各自的基准口径，跟踪 M1 Wasm 耗时波动。
+- 以 CI 的 `1.0.0-rc1+3c0520448` 复核格式及 `.mbti`。RC3 的 `moon check` 默认改写生成文件首行，复核发布源码时用 `moon check --no-mbti`，再逐项核对包文件。运行 `moon coverage analyze -- -f full_summary` 取覆盖点，`moon coverage analyze -- -f cobertura -o _build/coverage.xml` 取行覆盖率。保持 M1 和 M2 各自的基准口径，跟踪 M1 Wasm 耗时波动。
 
 ## Playgrounds 示例的边界
 
@@ -92,7 +92,7 @@ git diff --cached --check
 
 ## 发布与复验
 
-1. **确认发布对象。** 先用 `moon update` 核对注册表。若 0.2.0 已发布，核对实际包并转入安装复验，避免重复发布。否则以获准的候选提交为起点，检查版本、[MIT 许可证](LICENSE)、依赖树与本地改动。模块版本已是 0.2.0。
+1. **确认发布对象。** 先用 `moon update` 核对注册表。0.2.0 已发布，复验该版本直接执行第 5 步。准备新版本时以获准的提交为起点，检查版本、[MIT 许可证](LICENSE)、依赖树与本地改动。
 2. **核对简介与安装。** README 首段、`moon.mod` 的 description 和 GitHub 中文简介应一致说明跨命名空间能力。同步五份文档。保留 [check-consumer.py](.github/scripts/check-consumer.py) 的 `BASELINE = "0.1.0"` 用于旧版 API，安装命令单独对照模块版本。保留三段 MoonBit 示例及独立 Playgrounds 的旧版依赖。发布前不要声称新包已可安装。
 3. **复验最终提交。** 在干净副本按上节执行检查、测试和 CLI 回归，有 C 工具链时补 Native 与本地安装。依次执行 `moon check`、`moon package --list --frozen`、`python -X utf8 .github/scripts/check-consumer.py`。按最终 SHA 核对两套 CI。仅改文档时[对照工作流](.github/workflows/compare.yml)可能不触发，可在获准的候选分支手动运行。
 4. **预检与发布。** 获授权后在同一干净副本执行 `moon publish --dry-run`。moon 0.1.20261126 会新建解压目录，给 publish 加 `--frozen` 会阻止安装依赖。预检失败先修复复验。仅在明确获准正式发布且预检通过后执行 `moon publish`。

@@ -2,7 +2,7 @@
 
 用 MoonBit 离线分析 Kubernetes NetworkPolicy，判断同一或不同命名空间的 Pod 之间是否允许 TCP 连接，并列出出站和入站策略的命中规则与未命中原因。
 
-[Mooncakes](https://mooncakes.io/docs/Dieci-Faust/moon_netpol) · [三平台 CI](https://github.com/Dieci-Faust/Moon-Netpol/actions/workflows/ci.yml) · [MIT 许可](LICENSE)
+[Mooncakes 0.2.0](https://mooncakes.io/docs/Dieci-Faust/moon_netpol) · [三平台 CI](https://github.com/Dieci-Faust/Moon-Netpol/actions/workflows/ci.yml) · [MIT 许可](LICENSE)
 
 **0.2.0** 新增跨命名空间分析，支持 `namespaceSelector`、`matchExpressions`、跨空间批量查询和有向矩阵。保留 0.1.0 的单命名空间接口。
 
@@ -15,7 +15,7 @@
 
 ## 跨命名空间分析
 
-下载 [Moon-Netpol 源码](https://github.com/Dieci-Faust/Moon-Netpol/archive/refs/heads/main.zip)，解压后进入包含[双命名空间清单](fixtures/cross.yaml)的模块根目录，执行单查、批量和矩阵分析。首次使用时先安装 [MoonBit](https://www.moonbitlang.com/download/) 并运行 `moon update`。本节需要 0.2.0 或更高版本。
+下载 [0.2.0 发布源码](https://github.com/Dieci-Faust/Moon-Netpol/archive/1da9afbffd9a45e6b4a19899bd7bebb631d7dc84.zip)，解压后进入包含[双命名空间清单](fixtures/cross.yaml)的模块根目录，执行单查、批量和矩阵分析。首次使用时先安装 [MoonBit](https://www.moonbitlang.com/download/) 并运行 `moon update`。本节需要 0.2.0 或更高版本。
 
 ```sh
 moon run cmd/netpol --target wasm -- fixtures/cross.yaml --complete red/p blue/q 443
@@ -275,7 +275,7 @@ moon install ./cmd/netpol --bin ./_build/bin
 
 0.1.0 发布时，Wasm、JS 和 Windows Native 各通过 37 项测试。[判定矩阵](matrix_test.mbt)覆盖 512 组组合。[独立离线对照](docs/comparison.md)中，72 项最终裁决均与手写预期和 netpol-analyzer v1.4.4 一致。对照范围限于双方支持的合成清单，未进行集群或 CNI 实测。
 
-M2 本地验证中，三个后端各通过 79 项测试。[独立小域模型](m2_model_test.mbt)核对 3,072 次双侧证据与裁决，[表达式真值表](m2_expressions_test.mbt)覆盖 2,304 组组合。[外部离线对照](docs/comparison.md)保留原有 72 项，另有跨空间 192 项及两轮 YAML 输入 96、48 项，共 408 项，均与手算和参考工具的最终裁决一致。[开发日志](docs/development-log.md)列出覆盖率、性能、已修复的反例和未测范围。
+0.2.0 发布时，Wasm、JS 和 Windows Native 各通过 79 项测试。[从 Mooncakes 重装](docs/development-log.md)后，三个后端均复现单空间和跨空间示例的输出，并核对了三类错误。[独立小域模型](m2_model_test.mbt)核对 3,072 次双侧证据与裁决，[表达式真值表](m2_expressions_test.mbt)覆盖 2,304 组组合。[外部离线对照](docs/comparison.md)保留原有 72 项，另有跨空间 192 项及两轮 YAML 输入 96、48 项，共 408 项，均与手算和参考工具的最终裁决一致。[开发日志](docs/development-log.md)列出覆盖率、性能、已修复的反例和未测范围。
 
 ## 项目资料
 

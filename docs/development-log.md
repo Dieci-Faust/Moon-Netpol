@@ -1,5 +1,20 @@
 # 开发日志
 
+## 2026-12-31 · Mooncakes 0.2.0 发布与注册表复验
+
+[发布提交 1da9afb](https://github.com/Dieci-Faust/Moon-Netpol/commit/1da9afbffd9a45e6b4a19899bd7bebb631d7dc84) 已推送至 main。[三平台 CI](https://github.com/Dieci-Faust/Moon-Netpol/actions/runs/52931641072) 在 Windows、macOS、Ubuntu 上分别验证 Wasm、JS，每端根模块 79/79、独立 Playgrounds 11/11，并复验旧接口和打包调用方。[离线对照与变异](https://github.com/Dieci-Faust/Moon-Netpol/actions/runs/52931641104) 中四组共 408 项最终裁决一致，263 允许、145 拒绝。两端各检出 33/33 个变异。未接入集群或 CNI。
+
+- **干净构建。** Windows 上从提交导出 62 个文件。使用 CI 固定的 RC1，Wasm、JS、Native 的调试和发布测试分别为 79/79。三个后端各核对 10 组 CLI，覆盖新旧单查、批量、矩阵和三类单行错误。安装 Native CLI 后复验两份夹具。独立示例的 Wasm、JS 输出逐字节匹配手写预期。
+- **发布。** 为避免 RC3 的 `moon check` 改写生成接口的首行注释，从提交恢复接口文件，使用 `moon check --no-mbti` 复核。对照 Git 归档检查全部 46 个包文件，确认与 RC1 打包结果一致。使用 moon 0.1.20261218，`moon publish --dry-run` 返回 202 Accepted，`moon publish` 返回 200 OK。README 首段、模块简介、GitHub 中文简介与注册表描述一致。
+- **重装。** 新建无 `moon.work` 的模块，执行 `moon add Dieci-Faust/moon_netpol@0.2.0`。唯一直接依赖为本模块，另有 moon_fwcheck 0.3.0、yaml 0.0.10 和 x 0.5.10，`moon tree --json` 确认全部来自 registry。索引、下载 ZIP 和发布包的 SHA-256 一致，安装的 46 个文件逐项一致。
+- **调用。** 在 Windows 上从下载包的 README 提取示例，Wasm、JS、Native 均输出单空间 `true / false / 0` 和双空间 `true / false / 12`。旧单查和新批量末项各验证一次非法端口、自身通信与缺失 Pod，分别得到 Invalid、Unsupported、Incomplete，位置与预期一致。
+
+Mooncakes 0.2.0 包 SHA-256
+
+```text
+cb2b75d3ea06f273a8e741260be55e9d57cba1518d05da2912812b24968ff495
+```
+
 ## 2026-12-31 · 0.2.0 正式版安装说明与兼容性检查
 
 从[修订候选 01d12ac](https://github.com/Dieci-Faust/Moon-Netpol/commit/01d12ac1fae1bd169d920aafe8635d77d8d6f661)继续。更新索引时注册表只有 0.1.0。README 首段和模块简介同步说明跨命名空间能力，补齐新版接口表和 YAML 输入边界链接。安装命令按模块版本检查完整行，独立调用方仍用 0.1.0 检查旧接口，再以临时工作区验证本地包。Playgrounds 继续从注册表安装 0.1.0，未更改 MoonBit 实现或依赖。
