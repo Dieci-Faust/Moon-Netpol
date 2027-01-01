@@ -112,7 +112,30 @@ jobs:
           cat _build/wasm.txt
           moon info --target js
           git diff --exit-code -- '*.mbti'
-      - name: Keep the example outside the Mooncakes package
+      - name: Exercise the standalone ipBlock example
+        working-directory: examples/ipblock
+        run: |
+          test -f pkg.generated.mbti
+          moon tree --json | node -e '
+            const { root, modules, status } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+            if (status !== "success" || modules[root].name !== "example/netpol_ipblock" ||
+                modules[root].workspace_member) throw Error("Expected the standalone ipBlock module");
+            const deps = modules.filter((_, i) => i !== root);
+            if (deps.length !== 1 || deps[0].name !== "Dieci-Faust/moon_fwcheck" ||
+                deps[0].source.kind !== "registry" || deps[0].version !== "0.3.0") {
+              throw Error("Unexpected ipBlock dependencies: " + JSON.stringify(deps));
+            }
+          '
+          moon fmt --check
+          for target in wasm js; do
+            moon check --target "$target" --deny-warn
+            moon test --target "$target" --frozen --deny-warn
+            moon run . --target "$target" --release --frozen --deny-warn > "_build/$target.txt"
+            diff -u expected.txt "_build/$target.txt"
+          done
+          moon info --target js
+          git diff --exit-code -- '*.mbti'
+      - name: Keep both examples outside the Mooncakes package
         run: |
           files=$(moon package --list --frozen 2>&1)
           printf '%s\n' "$files"

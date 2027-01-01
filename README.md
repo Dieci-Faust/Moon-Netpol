@@ -6,7 +6,9 @@
 
 **0.2.0** 新增跨命名空间分析，支持 `namespaceSelector`、`matchExpressions`、跨空间批量查询和有向矩阵。保留 0.1.0 的单命名空间接口。
 
-**双版比较仅在开发源码中提供。** 自 `checkpoint-2027-01-01-r3` 起可比较[指定查询](#指定查询双版比较)或[全部 TCP 目的端口](#全部-tcp-目的端口比较)。第五轮检查点支持[只看统计](#只看统计)。第六轮工作树新增 [`--locate`](#定位一条连接)。Mooncakes 0.2.0 和下方的 0.2.0 发布源码均不含双版比较。
+**双版比较仅在开发源码中提供。** 自 `checkpoint-2027-01-01-r3` 起可比较[指定查询](#指定查询双版比较)或[全部 TCP 目的端口](#全部-tcp-目的端口比较)。第五轮检查点支持[只看统计](#只看统计)，第六轮检查点支持 [`--locate`](#定位一条连接)。Mooncakes 0.2.0 和下方的 0.2.0 发布源码均不含双版比较。
+
+**第七轮源码样例**可单独[判断双栈 ipBlock 地址条件](#双栈-ipblock-离线样例)。根库、清单解析器及生产 CLI 的支持范围不变。
 
 **使用前请确认快照完整。** 只有在提供相关 Pod 和所涉及命名空间的全部 NetworkPolicy 后，才能指定 `--complete` 或 `complete=true`。工具无法自行确认完整性。结果只说明策略是否允许发起连接，无法证明端口在监听、Service 转发正确或网络实际可达。
 
@@ -292,6 +294,21 @@ moon -C examples/playgrounds run . --target wasm
 示例通过 Mooncakes 调用 Moon-Netpol 0.1.0 的 `evaluate_many` 和 [Playgrounds 编辑器引擎 0.1.0](https://mooncakes.io/docs/Dieci-Faust/fwcheck_vscode) 的 `trace_batch`。[四行预期输出](https://github.com/Dieci-Faust/Moon-Netpol/blob/main/examples/playgrounds/expected.txt)按输入顺序列出每项的源、目的、端口、源出站与目的入站裁决，以及 INPUT 追踪结果。例如 `batch → api TCP 443` 的 NetworkPolicy 出站拒绝，而演示用的 IPv4 `filter/INPUT` 规则允许。第四项 `web → batch TCP 443` 必须判断入接口是否为 `demo0`，未提供接口时追踪显示 `UNKNOWN`。同一批中若不同 Pod 共用一个示例 IP，程序会停止且不输出部分裁决。
 
 两列描述不同的策略输入，不能据此推断真实 Pod 网络路径。[示例源码、地址映射与手写预期](https://github.com/Dieci-Faust/Moon-Netpol/tree/main/examples/playgrounds)只随源码仓库提供，无需安装 VS Code。根库和 CLI 的依赖不变。
+
+## 双栈 ipBlock 离线样例
+
+从第七轮源码根目录运行独立的 M3.1 样例。用法见源码树中的 `examples/ipblock/README.md`。它只用内置的合成记录和注册表依赖 `moon_fwcheck@0.3.0`，不会读取集群或本机网络配置。示例目录不随根模块打包。
+
+```sh
+moon -C examples/ipblock run . --target wasm
+moon -C examples/ipblock test --target wasm --deny-warn
+```
+
+第一组在 `192.0.2.0/29` 中排除 `192.0.2.2/31` 和 `192.0.2.6/32`。目的侧检查入站时所见源地址为 .1，输出 `MATCH`。源侧检查出站时所见目的地址为 .2，输出 `MISS except[0]`。IPv6 组中 `2001:db8::6` 被第 1 项排除，末地址 `2001:db8::7` 命中。见[边界手算](docs/design.md#m31-对端地址条件)。
+
+根模块测试不覆盖此样例。三平台 CI 已配置独立步骤，检查依赖、格式和生成接口，分别运行 Wasm、JS 测试，并将发布构建的输出与源码树中的九行手写预期 `examples/ipblock/expected.txt` 逐字节比较。该步骤已在 Windows 本地复跑，尚未在托管环境验证。
+
+缺少所需地址返回 `INCOMPLETE`，非法地址、非法块或越界例外返回 `INVALID`。两者都没有匹配结论。不能从标签推出 IP，也不能由单个对端条件推断最终许可、真实 SNAT、DNAT 或集群路径。生产 CLI 仍拒绝非空 `ipBlock`。
 
 ## 支持范围
 

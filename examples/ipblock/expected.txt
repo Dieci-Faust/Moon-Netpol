@@ -1,0 +1,9 @@
+ingress.from source=192.0.2.1 cidr=192.0.2.0/29 MATCH
+egress.to destination=192.0.2.2 cidr=192.0.2.0/29 MISS except[0]
+ingress.from source=2001:db8::6 cidr=2001:db8::/125 MISS except[1]
+egress.to destination=2001:db8::7 cidr=2001:db8::/125 MATCH
+ingress.from source=192.0.2.8 cidr=192.0.2.0/29 MISS outside
+egress.to destination=192.0.2.1 cidr=2001:db8::/125 MISS family
+ingress.from source=<missing> cidr=0.0.0.0/0 INCOMPLETE source
+egress.to destination=2001:db8::1::2 cidr=::/0 INVALID destination
+ingress.from source=192.0.2.2 cidr=192.0.2.0/29 INVALID except[1] not-contained

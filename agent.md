@@ -2,6 +2,16 @@
 
 ## 下一位 AI 从这里开始
 
+**2027-01-01（UTC） · M3.1 独立 CI 补验。** [三平台 CI](.github/workflows/ci.yml)新增 [ipBlock 样例检查](examples/ipblock/README.md#持续集成)。根测试不运行这个模块。Windows 本地用 RC1、Node 24 和 Git Bash 执行了实际步骤，Wasm、JS 各 9/9，输出与九行手写预期逐字节一致。新增步骤未在托管环境运行。后续核对主工作流中该步骤与根包排除检查。独立离线对照工作流的路径过滤未变。详见[最新日志](docs/development-log.md)。
+
+**2027-01-01（UTC） · 第七轮 M3.1 本地完成。** 起始 main 干净，HEAD 和 `checkpoint-2027-01-01-r6` 解引用均为 `af6d038f5a1d9b4b1aaea85da60ded3cd1984ed0`。本轮仅在本仓工作树中交付，未暂存、提交或发布。先看[第七轮](ROADMAP.md#第七轮)、[手算与反例](docs/design.md#m31-对端地址条件)、[专项交接](examples/ipblock/README.md)及[开发日志](docs/development-log.md)。保留 `_build/r7-e6741b4d/` 的基线、原始输出、失败记录和候选件，以及全部历史构建。
+
+- 从源码根执行 `moon -C examples/ipblock run . --target wasm`。独立模块仅依赖注册表的 `moon_fwcheck@0.3.0` 公开根包。[输入](examples/ipblock/model.mbt)、[判断](examples/ipblock/ipblock.mbt)、[合成样例](examples/ipblock/main.mbt)和[回归](examples/ipblock/ipblock_wbtest.mbt)均在本目录。根测试不会执行它。[排除规则](examples/.moonignore)必须同时保护两个样例。根清单、CLI、已发布接口和计算上限保持原状。
+- 先验父块和每个例外，再看入站所见源或出站所见目的。异族对端为 MISS，异族例外为 INVALID。缺观察值为 INCOMPLETE，不能用标签、反向地址或 /0 补齐。禁止外推 SNAT、DNAT、CNI 路径或最终许可。后续生产接入需另行评审，不能把单个观察点扩展为整个快照的事实。
+- 按[新副本复跑](examples/ipblock/README.md#在新副本复跑)带入 10 份新增文件。Windows 上 RC1 三端调试和发布每组根测试 109/109、样例 9/9。按手写预期检查九行输出、每端 163 次生产进程回归、五份原接口及 68 个包成员。对照诊断时使用相同输入路径，在 Windows 跨目录启动 Native 程序时给出可执行文件绝对路径。未做托管 CI、其他操作系统、集群或留出集复验。
+
+### 第六轮基线
+
 **2027-01-01（UTC） · 第六轮总验收。** [复跑步骤](docs/m2-6-5.md#在新副本复跑)已改为仅在临时副本安装依赖、打包和核对消费者。使用同一份工作树的 86 个文件，带入两份新增文件。留存的 `_build/r6-dddfa16/` 是整改前记录，进程数以[最新日志](docs/development-log.md)为准。
 
 **2027-01-01（UTC） · M2.6.5 第六轮本地完成。** main、HEAD 和注释标签 `checkpoint-2027-01-01-r5` 解引用均为 `4b1f2c722a1c8e54aa6311612e3cf6fb58f04c4f`。第五轮主线 53112483952、53112483944 据交接已通过。第六轮改动留在工作树，含新增的[定位测试](cmd/netpol/locate_wbtest.mbt)和[专项手册](docs/m2-6-5.md)。先看[本轮验收](ROADMAP.md#第六轮)、[六行报告](README.md#定位一条连接)和[开发日志](docs/development-log.md)。保留旧证据和历史构建，不自动提交、推送、打标签或发布。注册表 0.2.0 无双版比较。
@@ -52,7 +62,7 @@
 ## 接手时先确认
 
 - 兼容基线为 [Mooncakes 0.1.0](https://mooncakes.io/docs/Dieci-Faust/moon_netpol)，对应 M1.2。发布源码为 [`51e5b57`](https://github.com/Dieci-Faust/Moon-Netpol/commit/51e5b579568016f571adb58e6877a1ec5fab4aac)。仓库文档可以先于已发布包更新。版本、实测范围和校验值见[开发日志](docs/development-log.md)。
-- [Playgrounds 联合示例](https://github.com/Dieci-Faust/Moon-Netpol/tree/main/examples/playgrounds)已接入注册表的 `fwcheck_vscode@0.1.0` 编辑器引擎。入口在本仓独立示例中，未修改 Playgrounds 或其 VS Code 扩展。M3 及后续范围待用户决定。
+- [Playgrounds 联合示例](https://github.com/Dieci-Faust/Moon-Netpol/tree/main/examples/playgrounds)已接入注册表的 `fwcheck_vscode@0.1.0` 编辑器引擎。入口在本仓独立示例中，未修改 Playgrounds 或其 VS Code 扩展。M3.1 地址条件另有独立模块，两者互不依赖。
 - 结合用户当前目标阅读 [README](README.md)、[设计与手写预期](docs/design.md)、[独立预期](docs/m2-oracle.md)、[路线图](ROADMAP.md)和[开发日志](docs/development-log.md)。区分仓库现状、已发布行为和计划功能。
 
 ## 每次变更同步哪些文档
