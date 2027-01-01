@@ -88,7 +88,7 @@ fn read_version(
 
 ///|
 fn run(args : ArrayView[String]) -> String raise @policy.Problem {
-  let usage = "usage: netpol FILE --complete [SOURCE DEST PORT | --batch NS/POD NS/POD PORT ... | --matrix PORT | --compare OTHER NS/POD NS/POD PORT ... | --compare-all OTHER [--summary-only]]"
+  let usage = "usage: netpol FILE --complete [SOURCE DEST PORT | --batch NS/POD NS/POD PORT ... | --matrix PORT | --compare OTHER NS/POD NS/POD PORT ... | --compare-all OTHER [--summary-only | --locate NS/POD NS/POD PORT]]"
   guard args is [path, .. rest] && !path.has_prefix("-") else {
     raise @policy.Invalid("arguments", usage)
   }
@@ -98,17 +98,26 @@ fn run(args : ArrayView[String]) -> String raise @policy.Problem {
     guard tail is [other, .. options] && !other.has_prefix("-") else {
       raise @policy.Invalid("arguments", usage)
     }
-    let summary_only = match options {
-      [] => false
-      ["--summary-only"] => true
+    let mode : TcpOutput = match options {
+      [] => Full
+      ["--summary-only"] => Summary
+      ["--locate", src, dst, port] if !options[1:].any(s => s.has_prefix("--")) =>
+        Locate({
+          source: qualified(src, "locate.source"),
+          destination: qualified(dst, "locate.destination"),
+          port: tcp_number(port, "locate.port"),
+        })
       _ => raise @policy.Invalid("arguments", usage)
     }
     let before = read_version(path, "before", complete)
     let after = read_version(other, "after", complete)
     let report = @policy.compare_all_tcp(before, after)
-    return render_tcp(report, summary_only~)
+    if mode is Locate(query) {
+      check_location(before, query)
+    }
+    return render_tcp(report, mode~)
   }
-  guard !params.contains("--summary-only") else {
+  guard !params.contains("--summary-only") && !params.contains("--locate") else {
     raise @policy.Invalid("arguments", usage)
   }
   if params is ["--compare", .. tail] {

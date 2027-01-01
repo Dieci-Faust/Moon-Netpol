@@ -6,7 +6,7 @@
 
 **0.2.0** 新增跨命名空间分析，支持 `namespaceSelector`、`matchExpressions`、跨空间批量查询和有向矩阵。保留 0.1.0 的单命名空间接口。
 
-**双版比较仅在开发源码中提供。** 自 `checkpoint-2027-01-01-r3` 起可比较[指定查询](#指定查询双版比较)或[全部 TCP 目的端口](#全部-tcp-目的端口比较)。第五轮本地源码新增 [`--summary-only`](#只看统计)，第四轮检查点仍只提供完整报告。Mooncakes 0.2.0 和下方的 0.2.0 发布源码均不含双版比较。
+**双版比较仅在开发源码中提供。** 自 `checkpoint-2027-01-01-r3` 起可比较[指定查询](#指定查询双版比较)或[全部 TCP 目的端口](#全部-tcp-目的端口比较)。第五轮检查点支持[只看统计](#只看统计)。第六轮工作树新增 [`--locate`](#定位一条连接)。Mooncakes 0.2.0 和下方的 0.2.0 发布源码均不含双版比较。
 
 **使用前请确认快照完整。** 只有在提供相关 Pod 和所涉及命名空间的全部 NetworkPolicy 后，才能指定 `--complete` 或 `complete=true`。工具无法自行确认完整性。结果只说明策略是否允许发起连接，无法证明端口在监听、Service 转发正确或网络实际可达。
 
@@ -113,23 +113,36 @@ moon run cmd/netpol --target wasm -- fixtures/cross.yaml --complete --compare-al
 
 成功时只打印四行。首行末尾的 `mode=summary-only details=omitted omitted_ranges=22` 表示省略了 22 条合并区间的详情。覆盖量仍为 786,420 项。其余三行依次列出最终、出站、入站的旧新允许和拒绝数，以及新增、收回和相同数。两侧还列出隔离和证据变化数。这一例的入站证据改变 131,070 项，其中 131,068 项只改变了证据，见首行 `evidence_only`。
 
-摘要仍完整比较两份快照，单独按四行检查 4 MiB 预算。默认命令超限时直接失败，不会自动切换。摘要没有具体连接和规则位置，要定位某个连接，可用[指定查询](#指定查询双版比较)复核。详见[摘要格式和边界验收](docs/m2-6-4.md)。
+摘要仍完整比较两份快照，单独按四行检查 4 MiB 预算。默认命令超限时直接失败，不会自动切换。详见[摘要格式和边界验收](docs/m2-6-4.md)。
+
+### 定位一条连接
+
+已知源 Pod、目的 Pod 和 TCP 目的端口时，在新版文件名后加一次 `--locate NS/POD NS/POD PORT`。以下命令可直接在第六轮源码根目录运行。
+
+```sh
+moon run cmd/netpol --target wasm -- fixtures/cross.yaml --complete --compare-all fixtures/cross-west.yaml --locate blue/p blue/q 442
+```
+
+成功时共六行。前四行保留 786,420 项全域统计，首行末尾的 `mode=locate details=selected omitted_ranges=21` 表示 22 段中只显示一段。第五行 `selected=blue/p -> blue/q TCP 442` 是你选择的连接。末行以 `ports=1..442 | blue/p -> blue/q TCP 1` 开头，沿用完整报告的闭区间和代表端口 1。两版都拒绝 442。入站规则 0 的未命中原因从 `peer+port` 变为 `port`，所以 `evidence_only=true`。把端口换成 443 会看到 `access=GAINED`。
+
+定位与 `--summary-only` 互斥。它照常比较全部连接和端口，只为六行输出计字节。任何错误都只报一行，完整报告超限也不会自动切换。若只需比较指定的几个查询，可用 [`--compare`](#指定查询双版比较)。见[完整输出和三空间复现](docs/m2-6-5.md)。
 
 ### 复核三空间与上限
 
 四 Pod 时，west 和只留 Pod 条件的许可相同。给旧版和新版都加上 west 的 `green/p`（client）后，20 对共 1,310,700 项。只有 west 新增 `green/p → blue/q:443`。从同一基线改为 local、west、[拆成两个 peer](fixtures/cross-split.yaml)，分别新增 / 收回 1/1、2/1、2/0，另有 131,068、196,602、131,068 项仅改变了未命中原因。
 
-在第五轮本地源码执行以下命令，复验三组反例及两种输出的预算边界。使用 CI 的 MoonBit `1.0.0-rc1+3c0520448` 和 Python 3。原始输入与规模表见[第四轮验收](docs/m2-6-3.md)。
+在第六轮本地源码执行以下命令，复验三组反例及三种输出的预算边界。使用 CI 的 MoonBit `1.0.0-rc1+3c0520448` 和 Python 3。原始输入与规模表见[第四轮验收](docs/m2-6-3.md)。
 
 ```sh
 moon check --target wasm --deny-warn
 moon test manifest/green_tcp_test.mbt --target wasm --frozen --deny-warn
+moon test cmd/netpol/locate_wbtest.mbt --target wasm --frozen --deny-warn
 moon test tcp_limits_wbtest.mbt --target wasm --frozen --deny-warn
 moon build cmd/netpol --target wasm --release --frozen --deny-warn
 python -X utf8 .github/scripts/check-tcp-cli.py wasm
 ```
 
-**读懂超限诊断。** `tcp.queries` 和 `tcp.evidence` 在区间合并前计费，`tcp.ranges` 检查合并后的记录数，三者超限时摘要也失败。`tcp.output` 检查所选格式的字节数。没有策略时，示例中 100 个短名 Pod 能打印 9,900 条记录，101 个的完整报告就会超过 4 MiB，显式摘要仍成功。名称长度、端口和策略都会影响结果，不能据此设定统一的 Pod 数上限。上述超限均退出 3，只打印一行诊断。
+**读懂超限诊断。** `tcp.queries` 和 `tcp.evidence` 在区间合并前计费，`tcp.ranges` 检查合并后的记录数，三者超限时摘要和定位也失败。`tcp.output` 检查所选格式的字节数。没有策略时，示例中 100 个短名 Pod 能打印 9,900 条记录，101 个的完整报告就会超过 4 MiB，显式摘要仍成功。名称长度、端口和策略都会影响结果，不能据此设定统一的 Pod 数上限。上述超限均退出 3，只打印一行诊断。
 
 ## 命令行示例
 
@@ -335,7 +348,7 @@ moon install ./cmd/netpol --bin ./_build/bin
 ./_build/bin/netpol fixtures/policies.yaml --complete web api 443
 ```
 
-如需从源码复验打包内容，先运行 `moon package --list --frozen`，再用 Python 3 运行 `python -X utf8 .github/scripts/check-consumer.py`。脚本核对安装版本和包内文件，以注册表中的 0.1.0 和 0.2.0 检查公开接口兼容性，并在临时目录用 Wasm 和 JS 对本地打包结果执行单空间、跨空间和双版比较示例，再从解包目录运行 `--summary-only`。本地模块仍沿用 0.2.0 版本号，打包结果仅用于开发验证。
+如需从源码复验打包内容，先运行 `moon package --list --frozen`，再用 Python 3 运行 `python -X utf8 .github/scripts/check-consumer.py`。脚本核对安装版本和包内文件，以注册表中的 0.1.0 和 0.2.0 检查公开接口兼容性，并在临时目录用 Wasm 和 JS 对本地打包结果执行单空间、跨空间和双版比较示例，再从解包目录运行 `--summary-only` 和 `--locate`。本地模块仍沿用 0.2.0 版本号，打包结果仅用于开发验证。
 
 0.1.0 发布时，Wasm、JS 和 Windows Native 各通过 37 项测试。[判定矩阵](matrix_test.mbt)覆盖 512 组组合。[独立离线对照](docs/comparison.md)中，72 项最终裁决均与手写预期和 netpol-analyzer v1.4.4 一致。对照范围限于双方支持的合成清单，未进行集群或 CNI 实测。
 

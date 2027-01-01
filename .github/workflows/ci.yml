@@ -125,7 +125,7 @@ jobs:
           else
             python3 -X utf8 .github/scripts/check-consumer.py
           fi
-      - name: Check full TCP reports and atomic budget failures
+      - name: Check full TCP reports, summaries, connection locations and atomic failures
         run: |
           for target in wasm js; do
             moon build cmd/netpol --target "$target" --release --frozen --deny-warn

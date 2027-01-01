@@ -36,18 +36,40 @@ const peers = [
 ];
 const validationFailure = / FAILED: expected error, but no error is raised/;
 const groups = [
+  ["cmd/netpol/locate_wbtest.mbt", "TCP locate is one exclusive trailing triple", / FAILED: locate argument precedence/, [
+    ["locate-mixed-modes", "cmd/netpol/main.mbt", '!params.contains("--locate")', "true"],
+    ["locate-nested-flag", "cmd/netpol/main.mbt", '!options[1:].any(s => s.has_prefix("--"))', "true"],
+  ]],
+  ["cmd/netpol/locate_wbtest.mbt", "TCP locate validates coordinates and never prints partial statistics", / FAILED: locate diagnostic: (INVALID locate\.port|UNSUPPORTED locate)/, [
+    ["locate-self", "cmd/netpol/tcp.mbt", "query.source != query.destination", "true"],
+    ["locate-zero", "cmd/netpol/tcp.mbt", "query.port >= 1", "query.port >= 0"],
+  ]],
+  ["cmd/netpol/locate_wbtest.mbt", "TCP locate keeps the requested port distinct from the merged representative", / FAILED: locate (report:|rejected valid selection)/, [
+    ["locate-source-namespace", "cmd/netpol/tcp.mbt", "first.source == query.source", "first.source.name == query.source.name"],
+    ["locate-destination-namespace", "cmd/netpol/tcp.mbt", "first.destination == query.destination", "first.destination.name == query.destination.name"],
+    ["locate-open-left", "cmd/netpol/tcp.mbt", "first.port <= query.port", "first.port < query.port"],
+    ["locate-open-right", "cmd/netpol/tcp.mbt", "query.port <= span.last_port", "query.port < span.last_port"],
+    ["locate-omits-all", "cmd/netpol/tcp.mbt", "omitted_ranges=\\{ranges - 1}", "omitted_ranges=\\{ranges}"],
+    ["locate-shows-representative", "cmd/netpol/tcp.mbt", "TCP \\{q.port}", "TCP \\{span.representative.query.port}"],
+  ]],
+  ["cmd/netpol/locate_wbtest.mbt", "TCP locate rejects missing or ambiguous coverage", / FAILED: nonunique location/, [
+    ["locate-last-match", "cmd/netpol/tcp.mbt", "guard found is None", "guard true"],
+  ]],
+  ["cmd/netpol/locate_wbtest.mbt", "TCP locate budgets all six lines and cannot fall back to summary", / FAILED: locate budget or silent fallback/, [
+    ["locate-extra-byte", "cmd/netpol/tcp.mbt", "let mut remaining = limit", "let mut remaining = if mode is Locate(_) { limit + 1 } else { limit }"],
+  ]],
   ["cmd/netpol/tcp_wbtest.mbt", "TCP summary is an explicit trailing option for compare-all only", / FAILED: summary argument precedence/, [
-    ["summary-extra-arguments", "cmd/netpol/main.mbt", '["--summary-only"] => true', '["--summary-only", ..] => true'],
+    ["summary-extra-arguments", "cmd/netpol/main.mbt", '["--summary-only"] => Summary', '["--summary-only", ..] => Summary'],
     ["summary-mixed-modes", "cmd/netpol/main.mbt", '!params.contains("--summary-only")', 'true'],
   ]],
   ["cmd/netpol/tcp_wbtest.mbt", "TCP summary counts every point and omits every merged interval", / FAILED: (summary fields or omitted intervals|default must keep details)/, [
-    ["summary-by-default", "cmd/netpol/main.mbt", "[] => false", "[] => true"],
-    ["summary-leaks-details", "cmd/netpol/tcp.mbt", "if !summary_only {", "if true {"],
+    ["summary-by-default", "cmd/netpol/main.mbt", "[] => Full", "[] => Summary"],
+    ["summary-leaks-details", "cmd/netpol/tcp.mbt", "Summary => ()", 'Summary => line(describe_range(report.ranges[0]))'],
     ["summary-omits-representatives", "cmd/netpol/tcp.mbt", "omitted_ranges=\\{ranges}", "omitted_ranges=\\{report.representatives}"],
     ["summary-counts-all-evidence", "cmd/netpol/tcp.mbt", "evidence_only=\\{report.evidence_only}", "evidence_only=\\{report.ingress.evidence_changed}"],
   ]],
   ["cmd/netpol/tcp_wbtest.mbt", "TCP summary reserves its own bytes including the last newline", / FAILED: output budget or silent fallback/, [
-    ["summary-extra-byte", "cmd/netpol/tcp.mbt", "let mut remaining = limit", "let mut remaining = if summary_only { limit + 1 } else { limit }"],
+    ["summary-extra-byte", "cmd/netpol/tcp.mbt", "let mut remaining = limit", "let mut remaining = if mode is Summary { limit + 1 } else { limit }"],
   ]],
   ["manifest/green_tcp_test.mbt", "all TCP: green distinguishes local, west and split at every port", / FAILED: wrong green comparison: local pair 0->3 at 1, port 1/, [
     // Wrong reasons outside 443 preserve every final permission and interval boundary.
@@ -202,8 +224,8 @@ try {
     }
     test(file, name);
   }
-  assert.equal(seen.size, 60);
-  console.log("60/60 mutations detected on each target, clean baselines restored");
+  assert.equal(seen.size, 72);
+  console.log("72/72 mutations detected on each target, clean baselines restored");
 } finally {
   assert.equal(dirname(resolve(dir)), parent);
   assert.match(basename(dir), /^moon-netpol-mutations-[A-Za-z0-9]{6}$/);

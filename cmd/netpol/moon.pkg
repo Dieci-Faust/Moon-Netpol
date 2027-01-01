@@ -1,5 +1,6 @@
 import {
   "Dieci-Faust/moon_netpol" @policy,
+  "Dieci-Faust/moon_netpol/internal/syntax",
   "Dieci-Faust/moon_netpol/manifest",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",

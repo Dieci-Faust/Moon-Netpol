@@ -128,12 +128,12 @@ test "TCP summary reserves its own bytes including the last newline" {
     read_version("fixtures/cross.yaml", "before", true),
     read_version("fixtures/cross-west.yaml", "after", true),
   )
-  let text = render_tcp(report, summary_only=true)
+  let text = render_tcp(report, mode=Summary)
   // Four lines, with three LF separators in the string and four CRLF on the wire.
   let bytes = @utf8.encode(text).length() - 3 + 8
-  assert_eq(render_tcp(report, summary_only=true, limit=bytes), text)
-  for (summary_only, limit) in [(true, bytes - 1), (false, bytes)] {
-    try render_tcp(report, summary_only~, limit~) catch {
+  assert_eq(render_tcp(report, mode=Summary, limit=bytes), text)
+  for (mode, limit) in [(Summary, bytes - 1), (Full, bytes)] {
+    try render_tcp(report, mode~, limit~) catch {
       Unsupported("tcp.output", _) => ()
       problem => raise problem
     } noraise {

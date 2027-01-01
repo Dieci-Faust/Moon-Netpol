@@ -94,7 +94,7 @@ def comparison_example(caller, package, module, guide, folder, fixture_name, exp
     example(caller / folder, package, code, expected)
 
 
-def check_summary_cli(candidate):
+def check_tcp_cli(candidate):
     # Four Pods, P = 65535. Both versions allow 7P+1 overall and 9P+1
     # per side. The two changed ingress peers trade 443 and change proof
     # on the other 2(P-1) points. Five pairs split at 443 into three ranges each.
@@ -111,11 +111,29 @@ def check_summary_cli(candidate):
     guide = (candidate / "docs/m2-6-4.md").read_text(encoding="utf-8")
     documented, = re.findall(r"```text\n(.*?)```", guide, re.S)
     require(documented.splitlines() == expected, "Unexpected documented TCP summary")
+    # Switching from east to west admits blue/p at 443. At 442 ingress
+    # still denies. At the representative port 1 only the port now misses.
+    located = [
+        expected[0].split(" mode=")[0] + " mode=locate details=selected omitted_ranges=21",
+        *expected[1:],
+        "selected=blue/p -> blue/q TCP 442",
+        "ports=1..442 | blue/p -> blue/q TCP 1 | access=UNCHANGED | "
+        "egress=UNCHANGED isolation_changed=false evidence_changed=false | "
+        "ingress=UNCHANGED isolation_changed=false evidence_changed=true | evidence_only=true | "
+        "before DENY | egress ALLOW isolated=false selected=[] | ingress DENY isolated=true "
+        "selected=[blue/gate@doc[8].spec.ingress matched=[] missed=[0:peer+port]] | "
+        "after DENY | egress ALLOW isolated=false selected=[] | ingress DENY isolated=true "
+        "selected=[blue/gate@doc[8].spec.ingress matched=[] missed=[0:port]]",
+    ]
+    guide = (candidate / "docs/m2-6-5.md").read_text(encoding="utf-8")
+    documented, = re.findall(r"```text\n(.*?)```", guide, re.S)
+    require(documented.splitlines() == located, "Unexpected documented TCP location")
     for target in ["wasm", "js"]:
-        result = moon(candidate, "run", "cmd/netpol", "--target", target, "--frozen", "--deny-warn",
-                      "--", "fixtures/cross.yaml", "--complete", "--compare-all",
-                      "fixtures/cross-west.yaml", "--summary-only")
-        require(result.splitlines() == expected, f"candidate CLI {target}: {result!r}")
+        args = ["run", "cmd/netpol", "--target", target, "--frozen", "--deny-warn",
+                "--", "fixtures/cross.yaml", "--complete", "--compare-all", "fixtures/cross-west.yaml"]
+        for flags, wanted in [(["--summary-only"], expected), (["--locate", "blue/p", "blue/q", "442"], located)]:
+            result = moon(candidate, *args, *flags)
+            require(result.splitlines() == wanted, f"candidate CLI {target} {flags}: {result!r}")
 
 
 def verify(work):
@@ -135,7 +153,8 @@ def verify(work):
             "cmd/netpol/main.mbt", "cmd/netpol/moon.pkg",
             "fixtures/policies.yaml", "fixtures/cross.yaml", "fixtures/cross-local.yaml",
             "fixtures/cross-west.yaml", "fixtures/cross-split.yaml",
-            "docs/m2-6-3.md", "docs/m2-6-4.md", "manifest/green_tcp_test.mbt",
+            "docs/m2-6-3.md", "docs/m2-6-4.md", "docs/m2-6-5.md", "manifest/green_tcp_test.mbt",
+            "cmd/netpol/tcp.mbt", "cmd/netpol/locate_wbtest.mbt",
         }
         for folder in ["", "cmd/netpol", "manifest", "internal/syntax", "docs"]:
             for path in (ROOT / folder).iterdir():
@@ -182,9 +201,9 @@ def verify(work):
                        "cross-local.yaml", ["lost", "gained"])
     comparison_example(caller, package, candidate, "m2-6-2.md", "all_tcp",
                        "cross-west.yaml", ["786420", "false", "red/p", "blue/p"])
-    check_summary_cli(candidate)
+    check_tcp_cli(candidate)
     print(f"Verified {len(names)} files, {BASELINE} and {RELEASED} APIs, "
-          "both comparisons and unpacked --summary-only CLI on Wasm and JS")
+          "both comparisons and unpacked --summary-only and --locate CLI on Wasm and JS")
 
 
 if __name__ == "__main__":
