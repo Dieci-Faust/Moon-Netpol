@@ -1,7 +1,7 @@
 // Run from the module root after resolving dependencies. Each side sees the same file.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -74,7 +74,7 @@ const crossScenarios = [
 
 const dir = mkdtempSync(join(tmpdir(), "moon-netpol-"));
 const input = join(dir, "policies.yaml");
-function run(command, args, checkDiagnostics = false) {
+function run(command, args, checkDiagnostics = false, multiline = false) {
   const result = spawnSync(command, args, {
     encoding: "utf8", timeout: 30000, env: { ...process.env, KUBECONFIG: join(dir, "absent") },
   });
@@ -82,8 +82,130 @@ function run(command, args, checkDiagnostics = false) {
   assert.equal(result.status, 0, `${command}: ${result.stderr || result.stdout || result.signal}`);
   if (checkDiagnostics) assert.equal(result.stderr.trim(), "");
   const output = result.stdout.trimEnd();
-  assert.doesNotMatch(output, /[\r\n]/);
+  if (!multiline) assert.doesNotMatch(output, /[\r\n]/);
   return output;
+}
+
+// v1.4.4 --fail returns before inserting Pods even on an empty error list.
+// Leave diagnostics enabled and reject any reference stderr instead.
+function checkEval(folder, src, dst, port, want, scenario) {
+  const [srcNS, srcName] = src.includes("/") ? src.split("/") : ["demo", src];
+  const [dstNS, dstName] = dst.includes("/") ? dst.split("/") : ["demo", dst];
+  const result = run(reference, ["eval", "--dirpath", folder,
+    "--source-namespace", srcNS, "-s", srcName, "--destination-namespace", dstNS,
+    "-d", dstName, "--protocol", "tcp", "-p", port], true);
+  assert.equal(result, `${srcNS}/${srcName} => ${dstNS}/${dstName} over tcp/${port}: ${want}`, scenario);
+}
+
+// Run only after the single-file cases. Each version has a directory of its own.
+// The hand-written lists in docs/m2-6-2.md name the allowed sources to D on 443.
+// On 80 even the wider ingress rule is blocked by A's egress. Elsewhere only A
+// is restricted, and its only possible destination is D.
+function compareVersions() {
+  const original = cross.join("---\n");
+  function fixture(name, expected) {
+    const yaml = readFileSync(`fixtures/cross-${name}.yaml`, "utf8").replaceAll("\r\n", "\n");
+    assert.equal(yaml, expected, name);
+    return yaml;
+  }
+  const local = fixture("local", original.replace(both, client));
+  const west = fixture("west", original.replace(east, east.replace("east", "west")));
+  const split = fixture("split", original.replace(both, east + "\n    - " + client));
+  const extraPort = original.trimEnd() + "\n    - protocol: TCP\n      port: 80\n";
+  const swapped = [...cross.slice(0, 6), incoming, out].join("---\n");
+  const green = `---
+apiVersion: v1
+kind: Namespace
+metadata: {name: green, labels: {zone: west}}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: p, namespace: green, labels: {role: client}}
+spec:
+  containers:
+  - name: fixture
+    image: example.invalid/fixture:offline
+`;
+  const g = "green/p";
+  const greenPairs = [...crossPairs, ...[a, b, c, d].flatMap(pod => [[pod, g], [g, pod]])];
+  assert.equal(new Set(greenPairs.map(pair => pair.join(" "))).size, 20);
+
+  let checked = 0, changes = 0;
+  function suite(base, variants, pairs) {
+    const queries = pairs.flatMap(([src, dst]) => ["443", "80"].map(port => [src, dst, port]));
+    const versions = [base, ...variants];
+    assert.equal(new Set(versions.map(([, yaml]) => yaml)).size, versions.length);
+    const [first, ...others] = versions.map(([name, yaml, sources]) => {
+      const folder = join(dir, name);
+      mkdirSync(folder);
+      const path = join(folder, "input.yaml");
+      writeFileSync(path, yaml);
+      const allowed = queries.map(([src, dst, port]) =>
+        dst === d ? port === "443" && sources.includes(src) : src !== a);
+      // An empty diff says nothing about either version by itself. Validate
+      // each version pointwise once, including for the two empty-diff cases.
+      if (!localOnly) {
+        for (const [i, [src, dst, port]] of queries.entries()) {
+          checkEval(folder, src, dst, port, allowed[i], name);
+        }
+      }
+      return { name, folder, path, allowed };
+    });
+    for (const other of others) {
+      for (const [from, to] of [[first, other], [other, first]]) {
+        const scenario = `${from.name} -> ${to.name}`;
+        const rows = run("moon", ["run", "cmd/netpol", "--target", "js", "--release", "--frozen",
+          "--", from.path, "--complete", "--compare", to.path, ...queries.flat()],
+          false, true).split(/\r?\n/);
+        assert.equal(rows.length, queries.length, scenario);
+        const csv = [];
+        for (const [i, [src, dst, port]] of queries.entries()) {
+          const before = from.allowed[i], after = to.allowed[i];
+          const expected = before === after ? "UNCHANGED" : after ? "GAINED" : "LOST";
+          const fields = rows[i].split(" | ");
+          assert.equal(fields[0], `${src} -> ${dst} TCP ${port}`, scenario);
+          assert.equal(fields[1], "access=" + expected, scenario);
+          assert.equal(fields[5], before ? "before ALLOW" : "before DENY", scenario);
+          assert.equal(fields[8], after ? "after ALLOW" : "after DENY", scenario);
+          if (before !== after) {
+            const pair = `${src}[Pod],${dst}[Pod]`;
+            csv.push(after ? `added,${pair},No Connections,TCP ${port},`
+              : `removed,${pair},TCP ${port},No Connections,`);
+          }
+        }
+        if (!localOnly) {
+          const diff = run(reference, ["diff", "--dir1", from.folder, "--dir2", to.folder,
+            "-o", "csv"], true, true);
+          if (csv.length === 0) {
+            assert.equal(diff, "", scenario);
+          } else {
+            const [header, ...actual] = diff.split(/\r?\n/);
+            assert.equal(header, "diff-type,source,destination,dir1,dir2,workloads-diff-info");
+            assert.deepEqual(actual.sort(), csv.sort(), scenario);
+          }
+        }
+        checked += queries.length;
+        changes += csv.length;
+        console.log(scenario, queries.length, "queries,", csv.length, "changes OK");
+      }
+    }
+  }
+
+  suite(["original", original, [a]], [
+    ["local", local, [c]],
+    ["west", west, [c]],
+    ["split", split, [a, b, c]],
+    ["extra-port", extraPort, [a]],
+    ["swapped", swapped, [a]],
+  ], crossPairs);
+  suite(["green-original", original + green, [a]], [
+    ["green-west", west + green, [c, g]],
+    ["green-local", local + green, [c]],
+  ], greenPairs);
+  assert.equal(checked, 400);
+  assert.equal(changes, 22);
+  console.log(localOnly ? "Moon-Netpol only" : "Moon-Netpol + netpol-analyzer diff",
+    `matched ${checked} explicit queries (${changes} changes, ${checked - changes} unchanged)`);
 }
 
 function compare(resources, variants, queries, expectedCount, expectedAllowed) {
@@ -97,8 +219,6 @@ function compare(resources, variants, queries, expectedCount, expectedAllowed) {
     assert.match(row, /^[AD]+$/);
     let index = 0;
     for (const [src, dst] of queries) {
-      const [srcNS, srcName] = src.includes("/") ? src.split("/") : ["demo", src];
-      const [dstNS, dstName] = dst.includes("/") ? dst.split("/") : ["demo", dst];
       for (const port of ["443", "80"]) {
         const query = `${src} -> ${dst} TCP ${port}`;
         const want = row[index++] === "A";
@@ -106,12 +226,7 @@ function compare(resources, variants, queries, expectedCount, expectedAllowed) {
           "--frozen", "--", input, "--complete", src, dst, port]);
         assert.equal(output.split(" | ")[0], query + (want ? " ALLOW" : " DENY"), scenario);
         if (!localOnly) {
-          // v1.4.4 --fail returns before inserting Pods even on an empty error list.
-          // Leave diagnostics enabled and reject any reference stderr instead.
-          const result = run(reference, ["eval", "--dirpath", dir,
-            "--source-namespace", srcNS, "-s", srcName, "--destination-namespace", dstNS,
-            "-d", dstName, "--protocol", "tcp", "-p", port], true);
-          assert.equal(result, `${srcNS}/${srcName} => ${dstNS}/${dstName} over tcp/${port}: ${want}`, scenario);
+          checkEval(dir, src, dst, port, want, scenario);
         }
         count++;
         if (want) allowed++;
@@ -159,6 +274,7 @@ try {
     return [name, [...objects, policy, incoming], expected + " AA AA AA AA AA AA AA"];
   });
   compare([], strings, crossPairs, 48, 29);
+  compareVersions();
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

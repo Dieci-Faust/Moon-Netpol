@@ -7,6 +7,10 @@ import {
 }
 
 // Values
+pub fn compare_all_tcp(ClusterSnapshot, ClusterSnapshot) -> TcpComparison raise Problem
+
+pub fn compare_scoped_many(ClusterSnapshot, ClusterSnapshot, ArrayView[ScopedQuery]) -> ReadOnlyArray[ScopedComparison] raise Problem
+
 pub fn evaluate(Snapshot, String, String, Int32) -> Decision raise Problem
 
 pub fn evaluate_many(Snapshot, ArrayView[Query]) -> ReadOnlyArray[Decision] raise Problem
@@ -88,6 +92,22 @@ pub(all) struct Peer {
   pod_selector : LabelSelector?
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) enum PermissionChange {
+  Unchanged
+  Gained
+  Lost
+}
+
+#derive(Eq, @debug.Debug)
+pub struct PermissionCounts {
+  before_allowed : Int64
+  after_allowed : Int64
+  gained : Int64
+  lost : Int64
+  unchanged : Int64
+}
+
 pub(all) struct Pod {
   name : String
   labels : Map[String, String]?
@@ -132,6 +152,17 @@ pub(all) enum RuleMiss {
   PeerAndPortMismatch(Int32)
 }
 
+#derive(Eq, @debug.Debug)
+pub struct ScopedComparison {
+  query : ScopedQuery
+  before : Decision
+  after : Decision
+  access : PermissionChange
+  egress : SideChange
+  ingress : SideChange
+}
+pub fn ScopedComparison::evidence_only(Self) -> Bool
+
 pub(all) struct ScopedPod {
   id : NamespacedName
   labels : Map[String, String]?
@@ -165,11 +196,45 @@ pub struct Side {
 pub fn Side::allowed(Self) -> Bool
 pub fn Side::isolated(Self) -> Bool
 
+#derive(Eq, @debug.Debug)
+pub struct SideChange {
+  access : PermissionChange
+  isolation_changed : Bool
+  evidence_changed : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub struct SideCounts {
+  access : PermissionCounts
+  isolation_changed : Int64
+  evidence_changed : Int64
+}
+
 pub(all) struct Snapshot {
   namespace_name : String
   complete : Bool
   pods : Array[Pod]
   policies : Array[Policy]
+}
+
+#derive(Eq, @debug.Debug)
+pub struct TcpComparison {
+  pairs : Int64
+  representatives : Int64
+  evidence_units : Int64
+  total : Int64
+  access : PermissionCounts
+  egress : SideCounts
+  ingress : SideCounts
+  evidence_only : Int64
+  ranges : ReadOnlyArray[TcpComparisonRange]
+}
+pub fn TcpComparison::same_access(Self) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub struct TcpComparisonRange {
+  representative : ScopedComparison
+  last_port : Int32
 }
 
 // Type aliases

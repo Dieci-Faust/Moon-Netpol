@@ -1,0 +1,87 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: red
+  labels: {zone: east}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: blue
+  labels: {zone: west}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  namespace: red
+  name: p
+  labels: {role: client, mark: ""}
+spec:
+  containers:
+  - name: fixture
+    image: example.invalid/fixture:offline
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  namespace: red
+  name: q
+  labels: {role: api}
+spec:
+  containers:
+  - name: fixture
+    image: example.invalid/fixture:offline
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  namespace: blue
+  name: p
+  labels: {role: client, mark: stop}
+spec:
+  containers:
+  - name: fixture
+    image: example.invalid/fixture:offline
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  namespace: blue
+  name: q
+  labels: {role: api}
+spec:
+  containers:
+  - name: fixture
+    image: example.invalid/fixture:offline
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  namespace: red
+  name: gate
+spec:
+  podSelector: {matchLabels: {role: client}}
+  policyTypes: [Egress]
+  egress:
+  - to:
+    - namespaceSelector: {matchLabels: {zone: west}}
+      podSelector: {matchLabels: {role: api}}
+    ports:
+    - protocol: TCP
+      port: 443
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  namespace: blue
+  name: gate
+spec:
+  podSelector: {matchLabels: {role: api}}
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - namespaceSelector: {matchLabels: {zone: west}}
+      podSelector: {matchLabels: {role: client}}
+    ports:
+    - protocol: TCP
+      port: 443

@@ -49,25 +49,44 @@ priv struct ScopedSelection {
 
 ///|
 /// Only iterate over the subject namespace. The Map retains insertion order.
-fn Endpoint::select(
+fn Endpoint::each_selection(
   self : Endpoint,
   direction : Direction,
-) -> Array[ScopedSelection] {
-  let selected = []
+  visit : (ScopedSelection) -> Unit raise?,
+) -> Unit raise? {
   for _, policy in self.ns.policies {
     let rules = match direction {
       Ingress => policy.ingress
       Egress => policy.egress
     }
     if rules is Some(rules) && policy.selector.matches_labels(self.labels) {
-      selected.push(ScopedSelection::{
+      visit(ScopedSelection::{
         policy: policy.id.qualified(),
         location: policy.location,
         rules,
       })
     }
   }
+}
+
+///|
+fn Endpoint::select(
+  self : Endpoint,
+  direction : Direction,
+) -> Array[ScopedSelection] {
+  let selected = []
+  self.each_selection(direction, s => selected.push(s))
   selected
+}
+
+///|
+fn matches_peer(
+  rule : ScopedRule,
+  subject : Endpoint,
+  other : Endpoint,
+) -> Bool {
+  rule.peers.is_empty() ||
+  rule.peers.any(peer => peer.matches_endpoint(subject.id.namespace_name, other))
 }
 
 ///|
@@ -113,10 +132,7 @@ fn ScopedBatch::side(
     let hits = []
     let misses = []
     for j, rule in rules {
-      let peer_ok = rule.peers.is_empty() ||
-        rule.peers.any(peer => {
-          peer.matches_endpoint(subject.id.namespace_name, other)
-        })
+      let peer_ok = matches_peer(rule, subject, other)
       record_rule(hits, misses, j, peer_ok, port_matches(rule.ports, port))
     }
     rule_evidence(policy, location, hits, misses)

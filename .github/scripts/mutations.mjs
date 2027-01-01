@@ -36,6 +36,34 @@ const peers = [
 ];
 const validationFailure = / FAILED: expected error, but no error is raised/;
 const groups = [
+  ["tcp_limits_wbtest.mbt", "TCP endpoints, duplicate, adjacent and one-version ports, reversed order", / FAILED: (port union|merge evidence|equal totals|isolation weight)/, [
+    ["skip-old-ports", "tcp_plan.mbt", "[before, after]", "[after, after]"],
+    ["skip-new-ports", "tcp_plan.mbt", "[before, after]", "[before, before]"],
+    ["merge-ignore-before", "tcp_comparison.mbt", "previous.representative.before == old &&", ""],
+    ["merge-ignore-after", "tcp_comparison.mbt", "previous.representative.after == fresh", "true"],
+    ["totals-equal", "tcp_comparison.mbt", "self.access.unchanged == self.total", "self.access.before_allowed == self.access.after_allowed"],
+    ["unweighted-isolation", "tcp_comparison.mbt", "if change.isolation_changed { n }", "if change.isolation_changed { 1L }"],
+  ]],
+  ["tcp_limits_wbtest.mbt", "TCP query and evidence ceilings include equality before coalescing", / FAILED: (evidence cap|query cap)/, [
+    ["allow-extra-queries", "tcp_comparison.mbt", "pairs * segments.to_int64() <= 200000L", "pairs * segments.to_int64() <= 200020L"],
+    ["ignore-evidence-cap", "tcp_plan.mbt", "400000L - budget.evidence", "400000L"],
+  ]],
+  ["tcp_limits_wbtest.mbt", "TCP output limit includes unchanged ranges and never returns a prefix", / FAILED: range cap/, [
+    ["allow-extra-ranges", "tcp_comparison.mbt", "ranges.length() < MAX_TCP_RANGES", "ranges.length() < MAX_TCP_RANGES + 2"],
+  ]],
+  ["comparison_test.mbt", "comparison independent two-sided permission and isolation table", / FAILED: states=\d+,\d+/, [
+    ["reverse-access", "comparison.mbt", "permission_change(old.allowed(), fresh.allowed())", "permission_change(fresh.allowed(), old.allowed())"],
+    ["reuse-before", "comparison.mbt", "right.decide(query, path)", "left.decide(query, path)"],
+    ["hide-isolation", "comparison.mbt", "before.isolated() != after.isolated()", "false"],
+    ["only-final", "comparison.mbt", "side_change(old.ingress, fresh.ingress)", "side_change(old.egress, fresh.egress)"],
+  ]],
+  ["comparison_test.mbt", "comparison rejects changes outside the query even for empty batches", validationFailure, [
+    ["ignore-pod-labels", "comparison.mbt", "old == right[namespace_name].pods[name]", "old == old"],
+    ["ignore-namespace-labels", "comparison.mbt", "old.labels == right[ns.name].labels", "old.labels == old.labels"],
+  ]],
+  ["manifest/comparison_test.mbt", "compare separates permission, isolation, evidence and opposite side changes", / FAILED: miss reasons/, [
+    ["ignore-misses", "comparison.mbt", "evidence_changed: before != after", "evidence_changed: before.allowed() != after.allowed()"],
+  ]],
   ["m2_model_test.mbt", "M2 finite model: all policy subsets in forward and reverse order", / FAILED: mask=\d+, reversed=/, model],
   ["cluster_test.mbt", "invalid requirements always checked even on unused peer of unused policy", validationFailure, requirements],
   ["cluster_test.mbt", "scope errors, unselected invalid peers and last query failure", validationFailure, peers],
@@ -152,8 +180,8 @@ try {
     }
     test(file, name);
   }
-  assert.equal(seen.size, 33);
-  console.log("33/33 mutations detected on each target, clean baselines restored");
+  assert.equal(seen.size, 49);
+  console.log("49/49 mutations detected on each target, clean baselines restored");
 } finally {
   assert.equal(dirname(resolve(dir)), parent);
   assert.match(basename(dir), /^moon-netpol-mutations-[A-Za-z0-9]{6}$/);

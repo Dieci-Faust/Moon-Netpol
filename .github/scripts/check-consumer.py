@@ -1,4 +1,4 @@
-"""Run README consumers against the registry baseline and the unpacked candidate."""
+"""Run documented consumers against registry baselines and the unpacked module."""
 import json
 import re
 import subprocess
@@ -9,6 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 LIB = "Dieci-Faust/moon_netpol"
 BASELINE = "0.1.0"
+RELEASED = "0.2.0"
 CANDIDATE = "0.2.0"
 DEPENDENCIES = {
     "Dieci-Faust/moon_fwcheck": "0.3.0",
@@ -63,6 +64,36 @@ def example(folder, package, code, expected):
         require(result.splitlines() == expected, f"{folder.name} {target}: {result!r}")
 
 
+def client(folder, dependency):
+    folder.mkdir()
+    (folder / "moon.mod").write_text(
+        f'name = "example/netpol_client"\nversion = "0.1.0"\nimport {{ "{LIB}@{dependency}", }}\n',
+        encoding="utf-8",
+    )
+
+
+def fixture(module, name):
+    yaml = (module / "fixtures" / name).read_text(encoding="utf-8")
+    return "\n".join("    #|" + line for line in yaml.splitlines())
+
+
+def scoped_example(folder, package, module, scoped):
+    code = ("fn run() -> Unit raise @netpol.Problem {\n  let text =\n" +
+            fixture(module, "cross.yaml") + "\n" + scoped +
+            "}\n\nfn main { run() catch { _ => abort(\"query failed\") } }\n")
+    example(folder, package, code, ["true", "false", "12"])
+
+
+def comparison_example(caller, package, module, guide, folder, fixture_name, expected):
+    text = (module / "docs" / guide).read_text(encoding="utf-8")
+    comparison, = re.findall(r"```moonbit\n(.*?)```", text, re.S)
+    code = ("fn run() -> Unit raise @netpol.Problem {\n  let original =\n" +
+            fixture(module, "cross.yaml") + "\n  let revised =\n" +
+            fixture(module, fixture_name) + "\n" + comparison +
+            "}\n\nfn main { run() catch { _ => abort(\"comparison failed\") } }\n")
+    example(caller / folder, package, code, expected)
+
+
 def verify(work):
     manifest = (ROOT / "moon.mod").read_text(encoding="utf-8")
     version = re.search(r'^version = "([^"]+)"', manifest, re.M).group(1)
@@ -78,7 +109,8 @@ def verify(work):
         required = {
             "LICENSE", "README.md", "moon.mod", "moon.pkg",
             "cmd/netpol/main.mbt", "cmd/netpol/moon.pkg",
-            "fixtures/policies.yaml", "fixtures/cross.yaml",
+            "fixtures/policies.yaml", "fixtures/cross.yaml", "fixtures/cross-local.yaml",
+            "fixtures/cross-west.yaml", "fixtures/cross-split.yaml",
         }
         for folder in ["", "cmd/netpol", "manifest", "internal/syntax", "docs"]:
             for path in (ROOT / folder).iterdir():
@@ -99,29 +131,33 @@ def verify(work):
     require(f"moon add {LIB}@{version}" in readme.splitlines(),
             f"README must install {LIB}@{version}")
     caller = work / "caller"
-    caller.mkdir()
-    (caller / "moon.mod").write_text(
-        f'name = "example/netpol_client"\nversion = "0.1.0"\nimport {{ "{LIB}@{BASELINE}", }}\n',
-        encoding="utf-8",
-    )
+    client(caller, BASELINE)
     expected = ["true", "false", "0"]
     example(caller / "legacy", package, legacy, expected)
     check_tree(caller, BASELINE, "registry")
     check_api(caller / ".mooncakes" / LIB, candidate)
 
+    released = work / "released"
+    client(released, RELEASED)
+    scoped_example(released / "scoped", package, candidate, scoped)
+    check_tree(released, RELEASED, "registry")
+    check_api(released / ".mooncakes" / LIB, candidate)
+
     # Only the package under review joins the workspace. Keep all its
     # dependencies on the registry and the old caller's manifest unchanged.
-    moon(work, "work", "init", "caller", "candidate")
+    # Explicit placement prevents moon work init from finding a parent module
+    # if the user's temporary directory lives under the project root.
+    (work / "moon.work").write_text('members = ["./caller", "./candidate"]\n', encoding="utf-8")
     check_tree(caller, version, "local")
     for target in ["wasm", "js"]:
         result = moon(caller, "run", "legacy", "--target", target, "--deny-warn")
         require(result.splitlines() == expected, f"legacy {target}: {result!r}")
-    yaml = (candidate / "fixtures/cross.yaml").read_text(encoding="utf-8")
-    literal = "\n".join("    #|" + line for line in yaml.splitlines())
-    code = ("fn run() -> Unit raise @netpol.Problem {\n  let text =\n" + literal +
-            "\n" + scoped + "}\n\nfn main { run() catch { _ => abort(\"query failed\") } }\n")
-    example(caller / "scoped", package, code, ["true", "false", "12"])
-    print(f"Verified {len(names)} files, {BASELINE} API and {version} consumers on Wasm and JS")
+    scoped_example(caller / "scoped", package, candidate, scoped)
+    comparison_example(caller, package, candidate, "m2-6-1.md", "comparison",
+                       "cross-local.yaml", ["lost", "gained"])
+    comparison_example(caller, package, candidate, "m2-6-2.md", "all_tcp",
+                       "cross-west.yaml", ["786420", "false", "red/p", "blue/p"])
+    print(f"Verified {len(names)} files, {BASELINE} and {RELEASED} APIs, both comparisons on Wasm and JS")
 
 
 if __name__ == "__main__":

@@ -6,6 +6,8 @@
 
 **0.2.0** 新增跨命名空间分析，支持 `namespaceSelector`、`matchExpressions`、跨空间批量查询和有向矩阵。保留 0.1.0 的单命名空间接口。
 
+**源码检查点 `checkpoint-2027-01-01-r3` 包含[指定查询双版比较](#指定查询双版比较)和[全部 TCP 目的端口比较](#全部-tcp-目的端口比较)。** 可核对哪些连接获得或失去许可，以及最终裁决未变时，出站、入站、隔离或规则证据是否变化。Mooncakes 0.2.0 和下方的 0.2.0 发布源码均不含这两个入口。
+
 **使用前请确认快照完整。** 只有在提供相关 Pod 和所涉及命名空间的全部 NetworkPolicy 后，才能指定 `--complete` 或 `complete=true`。工具无法自行确认完整性。结果只说明策略是否允许发起连接，无法证明端口在监听、Service 转发正确或网络实际可达。
 
 - 想分析 YAML 文件，先[运行命令行示例](#命令行示例)。
@@ -67,6 +69,42 @@ println(matrix.length())
 
 用上面的清单会依次输出 `true`、`false`、`12`。矩阵的每个 `MatrixCell` 绑定 `query` 和 `decision`。解析保留未知状态，可单独调用 `data.validate()`，每次求值也会校验。更多例子见[结构化测试](cluster_test.mbt)与[清单测试](manifest/cluster_test.mbt)。
 
+## 指定查询双版比较
+
+在包含 [comparison.mbt](comparison.mbt) 的本地源码根目录运行。第一个文件是旧版，`--compare` 后为新版，之后每三项指定源 Pod、目的 Pod 和 TCP 目的端口。`--complete` 同时声明两份快照完整。
+
+```sh
+moon run cmd/netpol --target wasm -- fixtures/cross.yaml --complete --compare fixtures/cross-local.yaml red/p blue/q 443 blue/p blue/q 443 red/p blue/q 80
+```
+
+[新版清单](fixtures/cross-local.yaml)只把第 8 份文档的对端条件改为仅保留 Pod 选择器，来源因此限于 blue 命名空间。TCP 443 的 12 个有向对中，两版均允许 8 项。上面只查了以下三项。
+
+| 查询 | 旧版 → 新版 | 原因 |
+|---|---|---|
+| red/p → blue/q 443 | ALLOW → DENY，`access=LOST` | 出站仍允许，入站规则 0 不再匹配来源 |
+| blue/p → blue/q 443 | DENY → ALLOW，`access=GAINED` | 出站未隔离，入站规则 0 现在命中 |
+| red/p → blue/q 80 | DENY → DENY，`access=UNCHANGED` | 入站未命中原因由端口变为对端和端口，`evidence_only=true` |
+
+每行先列最终 `access` 和两侧的许可、隔离及证据变化，再列 `before` 和 `after` 的原始裁决及证据。保留查询顺序和重复项。两版分别通过完整性和合法性检查后，若有 Namespace、Pod 增删或有效标签变化，返回 `UNSUPPORTED`，避免把环境变化归因于策略。批末出错也只输出一行诊断。结论仅覆盖列出的查询。
+
+MoonBit 调用 `@netpol.compare_scoped_many(before, after, queries)`，其中两份快照均由 `@manifest.parse_cluster` 构造。见[完整用法、12 对手算和失败样例](docs/m2-6-1.md)。
+
+## 全部 TCP 目的端口比较
+
+在本地源码根目录运行以下命令。两版必须有相同的 Namespace、Pod 身份和有效标签。每个不同 Pod 的有向对都检查 TCP 目的端口 1–65535。
+
+```sh
+moon run cmd/netpol --target wasm -- fixtures/cross.yaml --complete --compare-all fixtures/cross-west.yaml
+```
+
+[west 清单](fixtures/cross-west.yaml)只把第 8 份文档的 `zone: east` 改为 `zone: west`，仍要求来源是 client。12 对共 786,420 项，两版都允许 458,746 项。TCP 443 上 `red/p → blue/q` 失去许可，`blue/p → blue/q` 新增许可。其他 786,418 项的最终许可相同。若只看允许总数，会漏掉这两项变化。
+
+报告先列出覆盖数、最终和单侧的增撤、隔离及证据变化。本例检查 36 个代表查询，合并为 22 条含两版证据的闭区间。每行的 TCP 端口是区间下界，可用 `--compare` 回放。只有完整比较成功且最终许可逐项一致，才有 `same_access=true`。这时单侧仍可能变化。结论只适用于这两份快照下的普通 Pod 和 TCP，不含自身通信。
+
+比较上限包括 200,000 个双版代表、400,000 项策略与规则证据、40,000 条合并区间。CLI 另限 4 MiB，每行预留两字节换行。超限整批返回 `UNSUPPORTED`，不输出部分统计。MoonBit 调用 `@netpol.compare_all_tcp(before, after)`。见[调用示例、独立穷举及测量方法](docs/m2-6-2.md)。
+
+在原四个 Pod 中，上面的 west 和只留 Pod 条件得到相同许可。两版同时加入另一个 west 命名空间的 client 后，只有 west 变体会放行这个来源到 blue/q 的 443。[拆成两个 peer](fixtures/cross-split.yaml)则表示任选一个条件，在原样例中新增 red/q 和 blue/p 到 blue/q 的 443 许可。
+
 ## 命令行示例
 
 安装 [MoonBit](https://www.moonbitlang.com/download/) 后，在终端执行以下命令。首次获取依赖需要网络或已有缓存。Wasm 后端无需 Node.js 或 C 工具链。
@@ -113,7 +151,7 @@ moon run cmd/netpol --target wasm -- fixtures/policies.yaml --complete batch api
 |---:|---|---|
 | 0 | ALLOW 或 DENY | 得到确定的策略裁决 |
 | 2 | INVALID | 文件读取失败、非法 YAML、同空间内同类对象重名、非法表达式或端口越界 |
-| 3 | UNSUPPORTED | 命名端口、未支持的选择器、隐式策略方向 |
+| 3 | UNSUPPORTED | 命名端口、未支持的选择器、隐式策略方向、本地双版比较的对象或标签不一致、全端口比较超限 |
 | 4 | INCOMPLETE | 未声明快照完整、查无 Pod、标签未知或 M2 缺少 Namespace |
 
 ## 安装库并运行示例
@@ -271,7 +309,7 @@ moon install ./cmd/netpol --bin ./_build/bin
 ./_build/bin/netpol fixtures/policies.yaml --complete web api 443
 ```
 
-如需从源码复验打包内容，先运行 `moon package --list --frozen`，再用 Python 3 运行 `python -X utf8 .github/scripts/check-consumer.py`。脚本核对安装版本和包内文件，以注册表中的 0.1.0 检查旧接口兼容性，并在临时目录用 Wasm 和 JS 对本地打包结果执行本文的新旧示例。
+如需从源码复验打包内容，先运行 `moon package --list --frozen`，再用 Python 3 运行 `python -X utf8 .github/scripts/check-consumer.py`。脚本核对安装版本和包内文件，以注册表中的 0.1.0 和 0.2.0 检查公开接口兼容性，并在临时目录用 Wasm 和 JS 对本地打包结果执行单空间、跨空间和双版比较示例。本地模块仍沿用 0.2.0 版本号，打包结果仅用于开发验证。
 
 0.1.0 发布时，Wasm、JS 和 Windows Native 各通过 37 项测试。[判定矩阵](matrix_test.mbt)覆盖 512 组组合。[独立离线对照](docs/comparison.md)中，72 项最终裁决均与手写预期和 netpol-analyzer v1.4.4 一致。对照范围限于双方支持的合成清单，未进行集群或 CNI 实测。
 

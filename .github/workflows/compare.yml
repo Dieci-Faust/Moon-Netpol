@@ -15,6 +15,9 @@ on:
       - '.github/scripts/mutations.mjs'
       - 'fixtures/policies.yaml'
       - 'fixtures/cross.yaml'
+      - 'fixtures/cross-local.yaml'
+      - 'fixtures/cross-west.yaml'
+      - 'fixtures/cross-split.yaml'
   pull_request:
     paths: *inputs
 

@@ -118,12 +118,22 @@ jobs:
           printf '%s\n' "$files"
           grep -Eq '^moon\.mod[[:space:]]*$' <<< "$files"
           if grep -Eq '^examples[/\\]' <<< "$files"; then exit 1; fi
-      - name: Check packaged APIs and run both README consumers
+      - name: Check packaged APIs and documented consumers
         run: |
           if [[ "$RUNNER_OS" == Windows ]]; then
             python -X utf8 .github/scripts/check-consumer.py
           else
             python3 -X utf8 .github/scripts/check-consumer.py
+          fi
+      - name: Check full TCP reports and atomic budget failures
+        run: |
+          for target in wasm js; do
+            moon build cmd/netpol --target "$target" --release --frozen --deny-warn
+          done
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python -X utf8 .github/scripts/check-tcp-cli.py wasm js
+          else
+            python3 -X utf8 .github/scripts/check-tcp-cli.py wasm js
           fi
       - name: Check CLI verdicts and incomplete input
         run: |

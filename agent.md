@@ -2,6 +2,15 @@
 
 ## 下一位 AI 从这里开始
 
+**2027-01-01（UTC） · 第三轮源码复审通过。** 回溯点 `checkpoint-2027-01-01-r3` 包含 #3 补验及 M2.6.2（#4）。先看[验收与手算表](docs/m2-6-2.md)、[开发日志](docs/development-log.md)和[第四轮任务](ROADMAP.md#第四轮)。注册表 0.2.0 不含两个比较入口。第四轮保留旧产物，先复核 green 的全端口反例和 4 MiB 前后边界，暂不改预算、访问集群或发布。
+
+- [全端口入口](tcp_comparison.mbt)与 [CLI](cmd/netpol/tcp.mbt) 按旧版 Pod 顺序输出闭区间。复核[分段与规则索引](tcp_plan.mbt)时保持按版本和方向独立选择，区间只能在同一对内按两版完整证据相等合并。保留[计算、证据、记录和字节预算](docs/design.md#m262-全部有向对与-tcp-目的端口)。
+- `FILE --complete --compare-all OTHER` 对照 `cross.yaml` 和 `cross-west.yaml`，必须有 786,420 项、增撤各一。单看两版允许总数会漏掉变化。不要把 `cross-local.yaml` 当成 west，另验 [green 反例](manifest/peer_variants_test.mbt)与 `cross-split.yaml`。
+
+- [根包比较](comparison.mbt)复用两个独立的 `ScopedBatch`，先全量验证再核对身份和有效标签，包括未查询对象。别复用另一版的端点或策略选择。分列两侧变化，只有许可和隔离都不变且证据不同时才标记 `evidence_only`。
+- [CLI](cmd/netpol/main.mbt) 用 `FILE --complete --compare OTHER NS/POD NS/POD PORT ...`。按[两个夹具的 12 项命令](docs/m2-6-1.md#复现主样例)核对 443 上各允许 8 项，第 3 行收回、第 9 行新增。再核对批末错误和原有命令。
+- 本轮三端调试、发布测试各 99/99，见[复测步骤](docs/m2-6-2.md#复测步骤)。下一步评审未提交文件与预算，按[路线跟踪 #1](https://github.com/Dieci-Faust/Moon-Netpol/issues/1)另行决定后续范围。
+
 **[Mooncakes 0.2.0](https://mooncakes.io/docs/Dieci-Faust/moon_netpol) 已发布并通过注册表安装复验。** 发布源码为 [1da9afb](https://github.com/Dieci-Faust/Moon-Netpol/commit/1da9afbffd9a45e6b4a19899bd7bebb631d7dc84)。M2.1–M2.5 已实现，外审 D1–D5 已处理。[议题 #2](https://github.com/Dieci-Faust/Moon-Netpol/issues/2) 五项验收已通过。保留 0.1.0 兼容基线，不重复发布 0.2.0。
 
 1. **先定位版本。** 运行下列只读命令。保留工作树中的本地改动，按提交核对 CI。
@@ -11,13 +20,13 @@
    git log -3 --oneline
    git ls-remote origin refs/heads/main refs/heads/ci/m2-0.2.0-rc1
    gh issue view 2
+   gh issue view 3
+   gh issue view 4
    gh run list --commit "$(git rev-parse HEAD)"
    ```
 
 2. **区分交付物。** 发布提交的[三平台 CI](https://github.com/Dieci-Faust/Moon-Netpol/actions/runs/52931641072)和[离线对照与变异](https://github.com/Dieci-Faust/Moon-Netpol/actions/runs/52931641104)均通过。Wasm、JS、Windows Native 各 79 项测试通过，外部对照 408 项一致，Wasm、JS 各检出 33 项变异。注册表包 46 个文件与发布提交逐项一致，校验值见[发布日志](docs/development-log.md)。不要混用 01d12ac 审阅源码 ZIP 的摘要。
 3. **按授权范围操作。** 按[发布与复验](#发布与复验)核对注册表。已发布的版本只做重装复验。提交、推送、修改远端简介、发布、打标签和关闭议题均按当前用户授权执行，历史授权不自动延续到下一版本。
-
-后续开发按[路线跟踪 #1](https://github.com/Dieci-Faust/Moon-Netpol/issues/1)另行决定。若用户指定 [M2.6.1 #3](https://github.com/Dieci-Faust/Moon-Netpol/issues/3)，先固定 Namespace、Pod 身份和有效标签，手算两版策略对显式查询的影响，分列最终许可、单侧许可、隔离和证据变化。不要自行启动 #3–#7 或将这些功能并入 0.2.0。
 
 **每次更新项目都要同步更新 [README.md](README.md) 和 [agent.md](agent.md)。** 在本次变更中完成两份文档的修订，交叉评审和提交前都要核对。项目简介保持中文。
 
@@ -58,14 +67,14 @@ M2 的 `LabelSelector.validate` 统一检查每项表达式。保留同键重复
 
 - [第二轮外审](docs/development-log.md)针对较早的源码包。发布复验以 1da9afb 为准。两条 YAML 路径都要验证显式填写的策略和 Namespace 元数据。旧入口不要求提供 Namespace 标签，投影前仍需拒绝非法标签和冲突的名称标签。裸空扩展字段先报形状错误，保留旧 `matchExpressions: []` 的分类。
 - 结构化查询先验证两个端点的语法再查找对象。`lookup_namespace` 只做查找，调用方要确保身份已校验。新增前导零标量时同时对照 YAML v2 与 MoonBit 的实际解析，保留 `0_b_1` 标签键和 `0x0x1bb` 端口的回归。单个实例不可替代数值形状检查。
-- 打包检查对照源码目录核验许可证、CLI、两份夹具、文档、MoonBit 源码和生成接口是否齐全，逐项检查内容。增加包目录或更换示例清单时同步维护 `check-consumer.py` 的必需文件与目录列表。
-- 在根目录运行 `moon package --list --frozen`，再运行 `python -X utf8 .github/scripts/check-consumer.py`（Unix 可用 `python3`）。脚本检查候选版本、README 首段与模块简介，从包内 README 提取 MoonBit 调用，先核对注册表 0.1.0 的声明和旧调用，再仅把解压后的候选模块与调用方放进临时 workspace。检查实际版本与依赖来源、两端新旧示例。该步骤不能替代正式发布后的注册表安装。新版本发布时同步复核脚本中的 BASELINE、CANDIDATE 和安装命令。
+- 打包检查对照源码目录核验许可证、CLI、五份夹具、文档、MoonBit 源码和生成接口是否齐全，逐项检查内容。增加包目录或更换示例清单时同步维护 `check-consumer.py` 的必需文件与目录列表。
+- 在新副本根目录运行 `moon package --list --frozen`（仓内被忽略的副本按[第三轮步骤](docs/m2-6-2.md#复测步骤)指定隔离目标目录），再运行 `python -X utf8 .github/scripts/check-consumer.py`（Unix 可用 `python3`）。脚本提取 README 的三个 MoonBit 块和专项文档的比较示例。先分别核对注册表 0.1.0、0.2.0 的声明与调用，再只在临时目录显式写入 `moon.work`，验证解压后的本地包。区分同版本号下的 registry 与 local。新版本发布时复核 BASELINE、RELEASED、CANDIDATE 和安装命令。
 - 覆盖率统计使用干净目录。若工作区内另有同一模块的解压副本及覆盖记录，`moon coverage analyze` 可能混入相同文件标识的其他记录。可在独立目录解压本次候选包，运行 `moon check` 后再采集，无需改动其他副本。
 - `parse_cluster` 保存缺失的标签，`ClusterSnapshot.validate` 和所有求值入口拒绝不完整的快照。每个 Namespace 和 Pod 必须有已知标签，未查询对象也检查。按命名空间索引，缓存键含完整身份并分方向。在单次调用之外不保留。矩阵只预解析一次各端点，逐格仍重算对端和端口。
 - 保留旧单空间夹具中省略 Namespace 标签的输入。它在旧入口有效，M2 矩阵必须拒绝。验证新模式请用 `fixtures/cross.yaml`，4 个 Pod 的有向矩阵每端口 12 格。最终独立审查与干净包结果见[开发日志](docs/development-log.md)。
 - 旧 `parse` 先拒绝扩展再投影。不要绕过这个检查。对照 [M2 清单测试](manifest/cluster_test.mbt) 保留 `1__2`、`1e_2` 和 `4_43` 的回归。两条 CLI 路径都应在全部结果成功后才打印。
 - [审计回归](manifest/audit_test.mbt)同时核对新旧入口。Guard 在事件层区分裸空节点、显式空值与引号字符串，按原始文档、映射键和列表下标恢复差异。只跳过空文档。不要将空值 peer 选择器转为 `{}`，不要把未知标签转为已知空集合。保留日期原串，依据见[设计文档](docs/design.md)。禁止大小写变体遮蔽所读的 metadata 字段或 Pod 的 hostNetwork，标签键仍区分大小写。
-- [表达式枚举](m2_expressions_test.mbt)与[矩阵上界](matrix_limits_wbtest.mbt)随根模块测试执行。运行 `node .github/scripts/mutations.mjs` 在隔离副本验证 Wasm、JS 各 33 项变异。只认指定测试的目标断言失败，编译错误、过滤不到测试或靶点消失均视为脚本失败。更改源码时同步检查靶点唯一性。
+- [表达式枚举](m2_expressions_test.mbt)、[矩阵上界](matrix_limits_wbtest.mbt)与[全端口上限](tcp_limits_wbtest.mbt)随根模块测试执行。运行 `node .github/scripts/mutations.mjs` 在隔离副本验证 Wasm、JS 各 49 项变异，含 7 项指定查询与 9 项全端口比较。只认指定测试的目标断言失败，编译错误、过滤不到测试或靶点消失均视为脚本失败。更改源码时同步检查靶点唯一性。
 - 以 CI 的 `1.0.0-rc1+3c0520448` 复核格式及 `.mbti`。RC3 的 `moon check` 默认改写生成文件首行，复核发布源码时用 `moon check --no-mbti`，再逐项核对包文件。运行 `moon coverage analyze -- -f full_summary` 取覆盖点，`moon coverage analyze -- -f cobertura -o _build/coverage.xml` 取行覆盖率。保持 M1 和 M2 各自的基准口径，跟踪 M1 Wasm 耗时波动。
 
 ## Playgrounds 示例的边界
@@ -80,7 +89,7 @@ M2 的 `LabelSelector.validate` 统一检查每项表达式。保留同键重复
 1. 先按规范手写预期和失败样例，再添加结构化测试与清单回归。不能用实现输出反填预期。
 2. 在仓库根目录执行 `moon tree --json`，核对除本地根模块外的依赖均来自 `registry`，版本与 [moon.mod](moon.mod) 一致。索引缺失时先执行 `moon update`。首次构建先运行 `moon check` 安装依赖。
 3. 执行 `moon fmt --check`，按 [README 的构建与验证](README.md#构建与验证)运行 Wasm、JS 的检查、构建和测试。改动 MoonBit 源码时先执行 `moon fmt`。用 `moon info --target js` 复核[根包](pkg.generated.mbti)与[清单包](manifest/pkg.generated.mbti)的公开接口，不手改生成文件。
-4. 两个后端分别核对旧 CLI 三项矩阵、单查和省略 `--complete` 的失败样例。用 fixtures/cross.yaml 核对 12 格矩阵、同名 Pod、批量末项错误和单行诊断。源码、脚本、夹具等变更已配置在 push 和 pull_request 触发[外部离线对照](docs/comparison.md)，四组分别为 72、192、96、48 项。性能复验分别执行 `moon bench . --target js --release --frozen --no-parallelize` 和对应的 wasm 命令，记录样本与波动，包含[完整矩阵](matrix_bench_test.mbt)。
+4. 两个后端分别核对旧 CLI 三项矩阵、单查和省略 `--complete` 的失败样例。用 `fixtures/cross.yaml` 核对 12 格矩阵、同名 Pod、批量末项错误和单行诊断。再与 `fixtures/cross-local.yaml` 互换版本，检查双版增撤方向和原始证据。源码、脚本、夹具等变更已配置在 push 和 pull_request 触发[外部离线对照](docs/comparison.md)，单版四组分别为 72、192、96、48 项，双版七组正反向合计 400 个查询次，另对 9 份输入逐版复核 264 项。性能复验分别执行 `moon bench . --target js --release --frozen --no-parallelize` 和对应的 wasm 命令，记录样本与波动，包含[完整矩阵](matrix_bench_test.mbt)。
 5. 核对上述五份文档。每个小节交给三位子智能体交叉评审。优化型评估成本与可维护性，审查型核对语义、接口与范围，独立验证型用干净副本或消费者复现。修复后复测并复核实际变更，再推进下一节。
 6. 提交前执行以下检查。确认暂存区包含两份文档的相关更新，逐项核对命令、路径、承诺的输出和版本。排除构建产物、缓存、个人路径与凭据。
 
