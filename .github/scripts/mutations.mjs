@@ -36,6 +36,19 @@ const peers = [
 ];
 const validationFailure = / FAILED: expected error, but no error is raised/;
 const groups = [
+  ["cmd/netpol/tcp_wbtest.mbt", "TCP summary is an explicit trailing option for compare-all only", / FAILED: summary argument precedence/, [
+    ["summary-extra-arguments", "cmd/netpol/main.mbt", '["--summary-only"] => true', '["--summary-only", ..] => true'],
+    ["summary-mixed-modes", "cmd/netpol/main.mbt", '!params.contains("--summary-only")', 'true'],
+  ]],
+  ["cmd/netpol/tcp_wbtest.mbt", "TCP summary counts every point and omits every merged interval", / FAILED: (summary fields or omitted intervals|default must keep details)/, [
+    ["summary-by-default", "cmd/netpol/main.mbt", "[] => false", "[] => true"],
+    ["summary-leaks-details", "cmd/netpol/tcp.mbt", "if !summary_only {", "if true {"],
+    ["summary-omits-representatives", "cmd/netpol/tcp.mbt", "omitted_ranges=\\{ranges}", "omitted_ranges=\\{report.representatives}"],
+    ["summary-counts-all-evidence", "cmd/netpol/tcp.mbt", "evidence_only=\\{report.evidence_only}", "evidence_only=\\{report.ingress.evidence_changed}"],
+  ]],
+  ["cmd/netpol/tcp_wbtest.mbt", "TCP summary reserves its own bytes including the last newline", / FAILED: output budget or silent fallback/, [
+    ["summary-extra-byte", "cmd/netpol/tcp.mbt", "let mut remaining = limit", "let mut remaining = if summary_only { limit + 1 } else { limit }"],
+  ]],
   ["manifest/green_tcp_test.mbt", "all TCP: green distinguishes local, west and split at every port", / FAILED: wrong green comparison: local pair 0->3 at 1, port 1/, [
     // Wrong reasons outside 443 preserve every final permission and interval boundary.
     ["skip-peer-on-port-miss", "tcp_plan.mbt", "j, peers[j], port_ok", "j, port_ok && peers[j], port_ok"],
@@ -132,7 +145,7 @@ function moon(args, status = 0) {
 function prepare() {
   // Include untracked source files, never inherit a workspace or a local build.
   copyFileSync(join(root, "moon.mod"), join(dir, "moon.mod"));
-  for (const pkg of [".", "internal/syntax", "manifest", "fixtures"]) {
+  for (const pkg of [".", "internal/syntax", "manifest", "fixtures", "cmd/netpol"]) {
     mkdirSync(join(dir, pkg), { recursive: true });
     for (const file of readdirSync(join(root, pkg))) {
       if (file === "moon.pkg" || file.endsWith(".mbt") || file.endsWith(".yaml")) {
@@ -189,8 +202,8 @@ try {
     }
     test(file, name);
   }
-  assert.equal(seen.size, 53);
-  console.log("53/53 mutations detected on each target, clean baselines restored");
+  assert.equal(seen.size, 60);
+  console.log("60/60 mutations detected on each target, clean baselines restored");
 } finally {
   assert.equal(dirname(resolve(dir)), parent);
   assert.match(basename(dir), /^moon-netpol-mutations-[A-Za-z0-9]{6}$/);

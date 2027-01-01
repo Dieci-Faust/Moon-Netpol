@@ -88,19 +88,28 @@ fn read_version(
 
 ///|
 fn run(args : ArrayView[String]) -> String raise @policy.Problem {
-  let usage = "usage: netpol FILE --complete [SOURCE DEST PORT | --batch NS/POD NS/POD PORT ... | --matrix PORT | --compare OTHER NS/POD NS/POD PORT ... | --compare-all OTHER]"
+  let usage = "usage: netpol FILE --complete [SOURCE DEST PORT | --batch NS/POD NS/POD PORT ... | --matrix PORT | --compare OTHER NS/POD NS/POD PORT ... | --compare-all OTHER [--summary-only]]"
   guard args is [path, .. rest] && !path.has_prefix("-") else {
     raise @policy.Invalid("arguments", usage)
   }
   let complete = rest is ["--complete", ..]
   let params = if complete { rest[1:] } else { rest }
   if params is ["--compare-all", .. tail] {
-    guard tail is [other] && !other.has_prefix("-") else {
+    guard tail is [other, .. options] && !other.has_prefix("-") else {
       raise @policy.Invalid("arguments", usage)
+    }
+    let summary_only = match options {
+      [] => false
+      ["--summary-only"] => true
+      _ => raise @policy.Invalid("arguments", usage)
     }
     let before = read_version(path, "before", complete)
     let after = read_version(other, "after", complete)
-    return render_tcp(@policy.compare_all_tcp(before, after))
+    let report = @policy.compare_all_tcp(before, after)
+    return render_tcp(report, summary_only~)
+  }
+  guard !params.contains("--summary-only") else {
+    raise @policy.Invalid("arguments", usage)
   }
   if params is ["--compare", .. tail] {
     guard tail is [other, .. triples] && !other.has_prefix("-") else {

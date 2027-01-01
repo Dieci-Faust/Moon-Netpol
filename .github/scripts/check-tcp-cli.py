@@ -1,9 +1,13 @@
 """Run from the source root after building the selected release backends."""
 import argparse
 import subprocess
+from collections import Counter
 from itertools import permutations
 from pathlib import Path
 from tempfile import TemporaryDirectory
+
+
+FLAG = "--summary-only"
 
 
 def manifest(count, policies=0, *, suffixes=(), labelled=False):
@@ -29,29 +33,40 @@ def gate(name, pod, rules):
             "  policyTypes: [Ingress]\n  ingress:\n" + rules)
 
 
+def all_egress(n, name, rules):
+    return (manifest(n) + "---\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\n"
+            f"metadata: {{namespace: demo, name: {name}}}\n"
+            f"spec: {{podSelector: {{}}, policyTypes: [Egress], egress: {rules}}}\n")
+
+
 def restricted(ports):
     return "  - ports:\n" + "".join(f"    - {{port: {p}}}\n" for p in ports)
 
 
-# Closed-form oracle for the scale fixtures only. Originally every port is
-# allowed. Only ingress can change, and only by losing access or changing proof.
-def summary(pairs, reps, units, ranges, lost=0, isolation=0, only=0):
+# Closed-form oracle. In these fixtures only one side changes. At added port
+# 80 one new ingress grant is masked by egress. The other two changes there
+# are evidence only. In fixtures introducing isolation, exactly the newly
+# isolated points change evidence (including points that still allow access).
+def summary(pairs, reps, units, ranges, *, gained=0, lost=0, isolation=0, only=0,
+            before=None, side=None, masked=0, egress=False):
     total = pairs * 65535
-    # The even-port fixture introduces isolation on both destinations.
-    # All other fixtures keep the original isolation state everywhere.
-    assert isolation in (0, total)
-    changed = total if isolation else lost + only
+    before = total if before is None else before
+    side = total if side is None else side
+    changed = isolation or (gained + masked + lost + only)
 
-    def counts(n):
-        return (f"before_allowed={total} before_denied=0 after_allowed={total-n} after_denied={n} "
-                f"gained=0 lost={n} unchanged={total-n}")
+    def counts(old, gain, loss):
+        new = old + gain - loss
+        return (f"before_allowed={old} before_denied={total-old} after_allowed={new} after_denied={total-new} "
+                f"gained={gain} lost={loss} unchanged={total-gain-loss}")
 
+    fixed = f"{counts(side, 0, 0)} isolation_changed=0 evidence_changed=0"
+    delta = f"{counts(side, gained + masked, lost)} isolation_changed={isolation} evidence_changed={changed}"
     return [
         f"TCP 1..65535 pairs={pairs} covered={total} representatives={reps} evidence_units={units} "
-        f"ranges={ranges} same_access={str(lost == 0).lower()} evidence_only={only}",
-        f"final {counts(lost)}",
-        f"egress {counts(0)} isolation_changed=0 evidence_changed=0",
-        f"ingress {counts(lost)} isolation_changed={isolation} evidence_changed={changed}",
+        f"ranges={ranges} same_access={str(gained == lost == 0).lower()} evidence_only={only}",
+        f"final {counts(before, gained, lost)}",
+        f"egress {delta if egress else fixed}",
+        f"ingress {fixed if egress else delta}",
     ]
 
 
@@ -71,7 +86,7 @@ def interval(src, dst, lo=1, hi=65535, old="", new="", denied=False):
             f"after {decision(new, 'DENY' if denied else 'ALLOW')}")
 
 
-def check_scale(case, complete, refuse):
+def check_scale(case, report, refuse):
     # Same small populations as tcp_limits_wbtest.mbt, through YAML and the CLI.
     for n, m, k, limit in [(5, 1, 9999, "queries"), (3, 1, 33332, "queries"),
                             (2, 5, 49999, "evidence"), (2, 4, 57141, "evidence")]:
@@ -90,7 +105,7 @@ def check_scale(case, complete, refuse):
                 expected.append(interval(a, b, k + 1, 65535, previous, gate_id + "[] missed=[0:port]", True))
             else:
                 expected.append(interval(a, b))
-        complete(old, case("new", new), expected, f"n={n} m={m} k={k}")
+        report(old, case("new", new), expected, f"n={n} m={m} k={k}")
         refuse(old, case("plus", new + f"    - {{port: {k+1}}}\n"), limit)
 
     # The API accepts 40,000 records but the report already exceeds 4 MiB.
@@ -98,7 +113,8 @@ def check_scale(case, complete, refuse):
     pop = manifest(2, labelled=True)
     old = case("old", pop)
     full = pop + gate("gate", "p1", restricted(range(2, 40000, 2)))
-    refuse(old, case("new", full), "output")
+    report(old, case("new", full), summary(2, 79998, 79998, 40000, lost=65535-19999, isolation=65535),
+           "40000 ranges", overflow=True)
     refuse(old, case("plus", full + "    - {port: 65535}\n"), "ranges")
 
     # Even ports 2..8520 match. The reverse policy appears only on the
@@ -115,8 +131,11 @@ def check_scale(case, complete, refuse):
     expected.append(interval("p1", "p0", new=f"demo/{reverse}@doc[5].spec.ingress matched=[0]"))
     assert sum(len(line.encode()) + 2 for line in expected) == 4194304
     exact = case("exact", forward + gate(reverse, "p0", "  - {}\n"))
-    complete(old, exact, expected, "exact 4 MiB")
-    refuse(old, case("plus", forward + gate(reverse + "y", "p0", "  - {}\n")), "output")
+    report(old, exact, expected, "exact 4 MiB")
+    longer = reverse + "y"
+    expected[-1] = interval("p1", "p0", new=f"demo/{longer}@doc[5].spec.ingress matched=[0]")
+    assert sum(len(line.encode()) + 2 for line in expected) == 4194305
+    report(old, case("plus", forward + gate(longer, "p0", "  - {}\n")), expected, "4 MiB + 1", overflow=True)
 
     # Each extra character occurs once at each end of n-1 pairs.
     for n, suffixes, reserved in [
@@ -133,43 +152,61 @@ def check_scale(case, complete, refuse):
         expected = summary(pairs, pairs, 0, pairs)
         expected.extend(interval(a, b) for a, b in permutations(names, 2))
         assert sum(len(line.encode()) + 2 for line in expected) == reserved
-        if reserved <= 4194304:
-            complete(path, path, expected, f"n={n} added={sum(suffixes)}")
-        else:
-            refuse(path, path, "output")
+        report(path, path, expected, f"n={n} added={sum(suffixes)}", overflow=reserved > 4194304)
 
 
 def verify(command, work):
-    def run(before, after, code=0, label=None):
-        proc = subprocess.run([*command, before, "--complete", "--compare-all", after],
-                              capture_output=True, timeout=90)
+    checks = Counter()
+
+    def run(*args, code=0, label=None):
+        proc = subprocess.run([*command, *args], capture_output=True, timeout=90)
         if proc.returncode != code or proc.stderr:
-            raise RuntimeError((command, before, after, proc.returncode, proc.stderr, proc.stdout[:200]))
+            raise RuntimeError((command, args, proc.returncode, proc.stderr, proc.stdout[:200]))
         raw = proc.stdout
         rows = raw.decode("utf-8").splitlines()
         # Verify the terminal newline too. Never hide partial lines or mixed endings.
         newline = "\r\n" if b"\r\n" in raw else "\n"
         assert raw == (newline.join(rows) + newline).encode()
+        reserved = sum(len(row.encode()) + 2 for row in rows)
+        assert reserved <= 4194304
         if label:
-            reserved = sum(len(row.encode()) + 2 for row in rows)
             print(f"{label}: {rows[0]} lines={len(rows)} raw={len(raw)} crlf={reserved}")
         return rows
 
-    def complete(before, after, expected, label):
-        rows = run(before, after, label=label)
-        assert len(rows) == len(expected), (label, len(rows), len(expected))
-        for i, (actual, wanted) in enumerate(zip(rows, expected), 1):
-            assert actual == wanted, (label, i, actual, wanted)
+    def report(before, after, expected, label, *, overflow=False):
+        args = [before, "--complete", "--compare-all", after]
+        # Use only the independent oracle when constructing the expected four
+        # lines. A full report may not exist at all for this input.
+        size = int(expected[0].split(" ranges=")[1].split()[0])
+        rows = []
+        if overflow:
+            message, = run(*args, code=3)
+            assert message == "UNSUPPORTED tcp.output: TCP comparison exceeds output byte limit (4194304)", message
+            checks["output refusals"] += 1
+        else:
+            rows = run(*args, label=label)
+            assert len(rows) == 4 + size, (label, len(rows), size)
+            assert len(expected) in (4, len(rows))
+            for i, (actual, wanted) in enumerate(zip(rows, expected), 1):
+                assert actual == wanted, (label, i, actual, wanted)
+            checks["full reports"] += 1
+        wanted = expected[:4]
+        wanted[0] += f" mode=summary-only details=omitted omitted_ranges={size}"
+        actual = run(*args, FLAG, label=label + " summary")
+        assert actual == wanted, (label, actual[:4], wanted)
+        checks["summaries"] += 1
+        return rows
 
     def refuse(before, after, limit):
         reasons = {
             "queries": "more than 200000 representative queries",
             "evidence": "more than 400000 policy and rule entries",
             "ranges": "more than 40000 evidence ranges",
-            "output": "TCP comparison exceeds output byte limit (4194304)",
         }
-        message, = run(before, after, 3)
-        assert message == f"UNSUPPORTED tcp.{limit}: {reasons[limit]}", message
+        for flags in ([], [FLAG]):
+            message, = run(before, "--complete", "--compare-all", after, *flags, code=3)
+            assert message == f"UNSUPPORTED tcp.{limit}: {reasons[limit]}", message
+            checks["computation refusals"] += 1
 
     def case(name, contents):
         path = work / (name + ".yaml")
@@ -178,37 +215,95 @@ def verify(command, work):
 
     base = Path("fixtures/cross.yaml")
     original = base.read_text(encoding="utf-8")
-    plus = case("extra-port", original + "    - protocol: TCP\n      port: 80\n")
-    for target, same, size, gained, lost, ingress in [
-        ("fixtures/cross-west.yaml", "false", 22, 1, 1, 1),
-        ("fixtures/cross-split.yaml", "false", 22, 2, 0, 2),
-        (plus, "true", 28, 0, 0, 1),
+    prefix = [base, "--complete", "--compare-all"]
+    for args in [
+        [*prefix, FLAG], [*prefix, FLAG, base], [*prefix, base, FLAG, FLAG],
+        [*prefix, base, "--summary"], [*prefix, base, FLAG, "443"],
+        [base, "--complete", FLAG, "--compare-all", base],
+        [base, "--complete", "--matrix", "443", FLAG],
+        [base, "--complete", "--batch", "red/p", "blue/q", "443", FLAG],
+        [base, "--complete", "--compare", base, "red/p", "blue/q", "443", FLAG],
     ]:
-        rows = run(base, target)
-        assert len(rows) == 4 + size
-        assert rows[0].startswith("TCP 1..65535 pairs=12 covered=786420 ")
-        assert f" ranges={size} same_access={same} " in rows[0]
-        assert rows[1].endswith(f" gained={gained} lost={lost} unchanged={786420-gained-lost}")
-        assert f" gained={ingress} lost={lost} " in rows[3]
+        message, = run(*args, code=2)
+        assert message.startswith("INVALID arguments:"), (args, message)
+        checks["argument errors"] += 1
+
+    green = """---
+apiVersion: v1
+kind: Namespace
+metadata: {name: green, labels: {zone: west}}
+---
+apiVersion: v1
+kind: Pod
+metadata: {namespace: green, name: p, labels: {role: client}}
+"""
+    five = case("five", original + green)
+    invalid = case("invalid", original + "---\nnull\n")
+    bad_encoding = work / "bad-encoding.yaml"
+    bad_encoding.write_bytes(b"\xff")
+    single = case("single", manifest(1))
+    incomplete = case("unused", manifest(1) + "---\napiVersion: v1\nkind: Namespace\nmetadata: {name: unused}\n")
+    for args, code, location in [
+        ([base, "--compare-all", base], 4, "INCOMPLETE before.snapshot"),
+        ([bad_encoding, "--complete", "--compare-all", base], 2, f"INVALID before.{bad_encoding}: expected UTF-8"),
+        ([*prefix, bad_encoding], 2, f"INVALID after.{bad_encoding}: expected UTF-8"),
+        ([single, "--complete", "--compare-all", incomplete], 4, "INCOMPLETE after.doc[3].metadata.labels"),
+        ([invalid, "--complete", "--compare-all", base], 2, "INVALID before.doc[9]"),
+        ([*prefix, invalid], 2, "INVALID after.doc[9]"),
+        ([*prefix, five], 3, "UNSUPPORTED after.doc[9].metadata.name"),
+        ([*prefix, case("labels", original.replace("zone: east", "zone: north", 1))],
+         3, "UNSUPPORTED after.doc[1].metadata.labels"),
+        ([*prefix, case("missing", original.replace("  labels: {role: api}", "", 1))],
+         4, "INCOMPLETE after.doc[4].metadata.labels"),
+        ([*prefix, case("named", original.replace("port: 443", "port: http"))],
+         3, "UNSUPPORTED after.doc[7]"),
+    ]:
+        message, = run(*args, code=code)
+        assert message.startswith(location) and "same_access" not in message, message
+        assert run(*args, FLAG, code=code) == [message], args
+        checks["snapshot errors"] += 2
+
+    report(single, single, summary(0, 0, 0, 0), "no ordered pairs")
+    # Removing all grants by isolating every source must affect egress.
+    report(case("open", manifest(2)), case("deny", all_egress(2, "gate", "[]")),
+           summary(2, 2, 2, 2, lost=131070, isolation=131070, egress=True), "isolate egress")
+    # Renaming an all-allow egress policy changes only evidence at every
+    # point. Each side of the comparison supplies one policy and one rule.
+    pairs = 200 * 199
+    report(case("first", all_egress(200, "first", "[{}]")), case("last", all_egress(200, "last", "[{}]")),
+           summary(pairs, pairs, 4 * pairs, pairs, egress=True, only=2608293000),
+           "200 pods, egress evidence only", overflow=True)
+    plus = case("extra-port", original + "    - protocol: TCP\n      port: 80\n")
+    for target, gained, lost in [
+        ("fixtures/cross-west.yaml", 1, 1),
+        ("fixtures/cross-split.yaml", 2, 0),
+        (plus, 0, 0),
+    ]:
+        if target == plus:
+            expected = summary(12, 60, 120, 28, before=458746, side=589816, masked=1, only=2)
+        else:
+            expected = summary(12, 36, 72, 22, before=458746, side=589816, gained=gained, lost=lost, only=131068)
+        rows = report(base, target, expected, Path(target).stem)
         assert sum(" | access=GAINED |" in r for r in rows) == gained
         assert sum(" | access=LOST |" in r for r in rows) == lost
 
-    for at, n, policies in [("queries", 448, 0), ("evidence", 100, 41),
-                            ("ranges", 201, 0), ("output", 110, 0)]:
+    # Of the 20 ordered pairs, 7 touch a gate. Each changed source at 443
+    # also changes the ingress miss reason on all 65,534 other ports.
+    for variant, gain, loss in [("local", 1, 1), ("west", 2, 1), ("split", 2, 0)]:
+        text = Path(f"fixtures/cross-{variant}.yaml").read_text(encoding="utf-8")
+        expected = summary(20, 60, 96, 34, before=851956, side=1048561,
+                           gained=gain, lost=loss, only=(gain + loss) * 65534)
+        report(five, case(variant, text + green), expected, "green " + variant)
+
+    for at, n, policies in [("queries", 448, 0), ("evidence", 100, 41), ("ranges", 201, 0)]:
         before = case("old", manifest(n))
         after = case("new", manifest(n, policies))
         refuse(before, after, at)
 
-    check_scale(case, complete, refuse)
-
-    for text, code, prefix in [
-        (original.replace("zone: east", "zone: north", 1), 3, "UNSUPPORTED after.doc[1].metadata.labels"),
-        (original.replace("  labels: {role: api}", "", 1), 4, "INCOMPLETE after.doc[4].metadata.labels"),
-        (original.replace("port: 443", "port: http"), 3, "UNSUPPORTED after.doc[7]"),
-        (original + "---\nnull\n", 2, "INVALID after.doc[9]"),
-    ]:
-        message, = run(base, case("invalid", text), code)
-        assert message.startswith(prefix) and "same_access" not in message, message
+    large = case("large", manifest(110))
+    report(large, large, summary(11990, 11990, 0, 11990), "n=110", overflow=True)
+    check_scale(case, report, refuse)
+    return checks
 
 
 if __name__ == "__main__":
@@ -225,5 +320,5 @@ if __name__ == "__main__":
         else:
             command = [folder / ("netpol.exe" if (folder / "netpol.exe").exists() else "netpol")]
         with TemporaryDirectory(dir="_build", prefix="tcp-cli-") as directory:
-            verify(command, Path(directory))
-        print(f"{target}: 11 full comparisons, 14 budget refusals and 4 snapshot errors passed")
+            checks = verify(command, Path(directory))
+        print(f"{target}: " + ", ".join(f"{n} {kind}" for kind, n in checks.items()) + " passed")

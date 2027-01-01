@@ -2,11 +2,18 @@
 
 ## 下一位 AI 从这里开始
 
-**2027-01-01（UTC） · M2.6.3 第四轮复审。** 源码检查点 `checkpoint-2027-01-01-r4`。先看[第四轮复测与规模表](docs/m2-6-3.md)、[开发日志](docs/development-log.md)和[第五轮](ROADMAP.md#第五轮)。本轮增加测试和核验脚本，生产代码、限额、接口与版本未变。注册表 0.2.0 不含两个比较入口。
+**2027-01-01（UTC） · [第五轮提交前复验](docs/m2-6-4.md#提交前复验)。** 四仓交叉审查后，Windows 上使用 CI 指定的 RC1 与 Node 24 在新副本复跑。Wasm、JS 两种构建各 104 项通过，实际 CLI 各 91 次，候选包 66 个文件与解包调用通过。提交须包含第五轮手册。推送后按同一提交核对三平台和独立离线对照，保留注册表 0.2.0。
 
-- 在新目录复制全部源码，包含 [green 全域测试](manifest/green_tcp_test.mbt)和[专项文档](docs/m2-6-3.md)。候选包必须同时包含这两项。沿用 RC1 和已缓存的注册表依赖，保留原件、包、构建及复验目录。第五轮只做本地工作，未授权远程操作、发布、集群访问或留出集验证。
+**2027-01-01（UTC） · M2.6.4 第五轮本地完成。** 接手时 main 与第四轮注释标签 `checkpoint-2027-01-01-r4` 均指向 `99dec35992c1a99d19c464f93100c78bd3162051`。该检查点还没有 `--summary-only`，请保留工作树新增文件。先读[专项验收](docs/m2-6-4.md)、[第五轮](ROADMAP.md#第五轮)与[开发日志](docs/development-log.md)。本轮未提交、发布或操作远端。旧授权不延续。
+
+- [参数入口](cmd/netpol/main.mbt)只在 `FILE --complete --compare-all OTHER` 末尾接受一次 `--summary-only`。两种模式共享完整的 [`compare_all_tcp`](tcp_comparison.mbt)，仅在[渲染](cmd/netpol/tcp.mbt)时跳过详情。四行摘要必须带 `mode=summary-only details=omitted omitted_ranges=N`，N 包含未变的合并区间。按所选格式逐行预留 CRLF，整批验证后才输出。禁止自动切换或提前打印。
+- [新副本命令](docs/m2-6-4.md#在新副本复跑)包含未跟踪的文档。保留原件、包、构建和复验目录。用 CI 的 RC1、Node 24 和缓存的 registry 依赖。候选包须含 [green 测试](manifest/green_tcp_test.mbt)、[第四轮规模表](docs/m2-6-3.md)与[第五轮手册](docs/m2-6-4.md)。本地包仍标 0.2.0，注册表同号包不含比较入口。消费者在解包目录验证本地 CLI。
+- Windows x64 本机 Wasm、JS、Native 调试和发布六组各 104/104。每端真实 CLI 91 次，含 16 份完整报告、23 份摘要。Wasm 和 JS 各检出 60/60 个变异。下一步可评估如何定位超长报告中的特定区间，保留完整求值和整批失败。本轮未测其他系统、真实集群、独立留出集，不扩展 ipBlock 或 CNI。
+
+### 第四轮及更早的基线
+
 - [原四 Pod 全域测试](manifest/all_tcp_test.mbt)与[指定查询反例](manifest/peer_variants_test.mbt)都保留。green/p 在新旧两份文件中都要存在。用手写来源表逐点核对三组各 1,310,700 项和 34 条有序区间。特别核对 west 的 green/p → blue/q 在 443 新增许可，其余端口从对端和端口都错变为只错端口。
-- [预算测试](tcp_limits_wbtest.mbt)和[真实 CLI](.github/scripts/check-tcp-cli.py)分开复跑。40,000 条记录在 API 成功，CLI 已触发 `tcp.output`。2 Pod 用最后一条记录从恰好 4 MiB 变成多一字节，100 Pod 用名称增长复核剩 88 字节。超限只允许一行诊断。下一步优先评估大报告的使用需求，保留完整证据及原子失败约定，地址条件与真实 CNI 另行规划。
+- [预算测试](tcp_limits_wbtest.mbt)和[真实 CLI](.github/scripts/check-tcp-cli.py)分开复跑。40,000 条记录在 API 成功，默认 CLI 已触发 `tcp.output`，第五轮显式摘要可通过。2 Pod 用最后一条记录从恰好 4 MiB 变成多一字节，100 Pod 用名称增长复核剩 88 字节。超限只允许一行诊断。两种模式对代表、证据、区间超限和非法快照均须整批拒绝。
 
 - [全端口入口](tcp_comparison.mbt)与 [CLI](cmd/netpol/tcp.mbt) 按旧版 Pod 顺序输出闭区间。复核[分段与规则索引](tcp_plan.mbt)时保持按版本和方向独立选择，区间只能在同一对内按两版完整证据相等合并。保留[计算、证据、记录和字节预算](docs/design.md#m262-全部有向对与-tcp-目的端口)。
 - `FILE --complete --compare-all OTHER` 对照 `cross.yaml` 和 `cross-west.yaml`，必须有 786,420 项、增撤各一。单看两版允许总数会漏掉变化。不要把 `cross-local.yaml` 当成 west，另验 [green 反例](manifest/peer_variants_test.mbt)与 `cross-split.yaml`。
@@ -70,13 +77,13 @@ M2 的 `LabelSelector.validate` 统一检查每项表达式。保留同键重复
 - [第二轮外审](docs/development-log.md)针对较早的源码包。发布复验以 1da9afb 为准。两条 YAML 路径都要验证显式填写的策略和 Namespace 元数据。旧入口不要求提供 Namespace 标签，投影前仍需拒绝非法标签和冲突的名称标签。裸空扩展字段先报形状错误，保留旧 `matchExpressions: []` 的分类。
 - 结构化查询先验证两个端点的语法再查找对象。`lookup_namespace` 只做查找，调用方要确保身份已校验。新增前导零标量时同时对照 YAML v2 与 MoonBit 的实际解析，保留 `0_b_1` 标签键和 `0x0x1bb` 端口的回归。单个实例不可替代数值形状检查。
 - 打包检查对照源码目录核验许可证、CLI、五份夹具、文档、MoonBit 源码和生成接口是否齐全，逐项检查内容。增加包目录或更换示例清单时同步维护 `check-consumer.py` 的必需文件与目录列表。
-- 在新副本根目录运行 `moon package --list --frozen`（仓内被忽略的副本按[第三轮步骤](docs/m2-6-2.md#复测步骤)指定隔离目标目录），再运行 `python -X utf8 .github/scripts/check-consumer.py`（Unix 可用 `python3`）。脚本提取 README 的三个 MoonBit 块和专项文档的比较示例。先分别核对注册表 0.1.0、0.2.0 的声明与调用，再只在临时目录显式写入 `moon.work`，验证解压后的本地包。区分同版本号下的 registry 与 local。新版本发布时复核 BASELINE、RELEASED、CANDIDATE 和安装命令。
+- 在新副本根目录运行 `moon package --list --frozen`（仓内被忽略的副本按[第五轮步骤](docs/m2-6-4.md#在新副本复跑)指定隔离目标目录），再运行 `python -X utf8 .github/scripts/check-consumer.py`（Unix 可用 `python3`）。脚本提取 README 的三个 MoonBit 块和专项文档的比较示例。先分别核对注册表 0.1.0、0.2.0 的声明与调用，再只在临时目录显式写入 `moon.work`，验证解压后的本地包。区分同版本号下的 registry 与 local。新版本发布时复核 BASELINE、RELEASED、CANDIDATE 和安装命令。
 - 覆盖率统计使用干净目录。若工作区内另有同一模块的解压副本及覆盖记录，`moon coverage analyze` 可能混入相同文件标识的其他记录。可在独立目录解压本次候选包，运行 `moon check` 后再采集，无需改动其他副本。
 - `parse_cluster` 保存缺失的标签，`ClusterSnapshot.validate` 和所有求值入口拒绝不完整的快照。每个 Namespace 和 Pod 必须有已知标签，未查询对象也检查。按命名空间索引，缓存键含完整身份并分方向。在单次调用之外不保留。矩阵只预解析一次各端点，逐格仍重算对端和端口。
 - 保留旧单空间夹具中省略 Namespace 标签的输入。它在旧入口有效，M2 矩阵必须拒绝。验证新模式请用 `fixtures/cross.yaml`，4 个 Pod 的有向矩阵每端口 12 格。最终独立审查与干净包结果见[开发日志](docs/development-log.md)。
 - 旧 `parse` 先拒绝扩展再投影。不要绕过这个检查。对照 [M2 清单测试](manifest/cluster_test.mbt) 保留 `1__2`、`1e_2` 和 `4_43` 的回归。两条 CLI 路径都应在全部结果成功后才打印。
 - [审计回归](manifest/audit_test.mbt)同时核对新旧入口。Guard 在事件层区分裸空节点、显式空值与引号字符串，按原始文档、映射键和列表下标恢复差异。只跳过空文档。不要将空值 peer 选择器转为 `{}`，不要把未知标签转为已知空集合。保留日期原串，依据见[设计文档](docs/design.md)。禁止大小写变体遮蔽所读的 metadata 字段或 Pod 的 hostNetwork，标签键仍区分大小写。
-- [表达式枚举](m2_expressions_test.mbt)、[矩阵上界](matrix_limits_wbtest.mbt)与[全端口上限](tcp_limits_wbtest.mbt)随根模块测试执行。运行 `node .github/scripts/mutations.mjs` 在隔离副本验证 Wasm、JS 各 53 项变异，含 7 项指定查询与 13 项全端口比较。只认指定测试的目标断言失败，编译错误、过滤不到测试或靶点消失均视为脚本失败。更改源码时同步检查靶点唯一性。
+- [表达式枚举](m2_expressions_test.mbt)、[矩阵上界](matrix_limits_wbtest.mbt)与[全端口上限](tcp_limits_wbtest.mbt)随根模块测试执行。运行 `node .github/scripts/mutations.mjs` 在隔离副本验证 Wasm、JS 各 60 项变异，含本轮 7 项[仅摘要回归](cmd/netpol/tcp_wbtest.mbt)。只认指定测试的目标断言失败，编译错误、过滤不到测试或靶点消失均视为脚本失败。更改源码时同步检查靶点唯一性。
 - 以 CI 的 `1.0.0-rc1+3c0520448` 复核格式及 `.mbti`。RC3 的 `moon check` 默认改写生成文件首行，复核发布源码时用 `moon check --no-mbti`，再逐项核对包文件。运行 `moon coverage analyze -- -f full_summary` 取覆盖点，`moon coverage analyze -- -f cobertura -o _build/coverage.xml` 取行覆盖率。保持 M1 和 M2 各自的基准口径，跟踪 M1 Wasm 耗时波动。
 
 ## Playgrounds 示例的边界

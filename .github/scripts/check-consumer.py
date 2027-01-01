@@ -94,6 +94,30 @@ def comparison_example(caller, package, module, guide, folder, fixture_name, exp
     example(caller / folder, package, code, expected)
 
 
+def check_summary_cli(candidate):
+    # Four Pods, P = 65535. Both versions allow 7P+1 overall and 9P+1
+    # per side. The two changed ingress peers trade 443 and change proof
+    # on the other 2(P-1) points. Five pairs split at 443 into three ranges each.
+    expected = [
+        "TCP 1..65535 pairs=12 covered=786420 representatives=36 evidence_units=72 "
+        "ranges=22 same_access=false evidence_only=131068 mode=summary-only details=omitted omitted_ranges=22",
+        "final before_allowed=458746 before_denied=327674 after_allowed=458746 after_denied=327674 "
+        "gained=1 lost=1 unchanged=786418",
+        "egress before_allowed=589816 before_denied=196604 after_allowed=589816 after_denied=196604 "
+        "gained=0 lost=0 unchanged=786420 isolation_changed=0 evidence_changed=0",
+        "ingress before_allowed=589816 before_denied=196604 after_allowed=589816 after_denied=196604 "
+        "gained=1 lost=1 unchanged=786418 isolation_changed=0 evidence_changed=131070",
+    ]
+    guide = (candidate / "docs/m2-6-4.md").read_text(encoding="utf-8")
+    documented, = re.findall(r"```text\n(.*?)```", guide, re.S)
+    require(documented.splitlines() == expected, "Unexpected documented TCP summary")
+    for target in ["wasm", "js"]:
+        result = moon(candidate, "run", "cmd/netpol", "--target", target, "--frozen", "--deny-warn",
+                      "--", "fixtures/cross.yaml", "--complete", "--compare-all",
+                      "fixtures/cross-west.yaml", "--summary-only")
+        require(result.splitlines() == expected, f"candidate CLI {target}: {result!r}")
+
+
 def verify(work):
     manifest = (ROOT / "moon.mod").read_text(encoding="utf-8")
     version = re.search(r'^version = "([^"]+)"', manifest, re.M).group(1)
@@ -111,7 +135,7 @@ def verify(work):
             "cmd/netpol/main.mbt", "cmd/netpol/moon.pkg",
             "fixtures/policies.yaml", "fixtures/cross.yaml", "fixtures/cross-local.yaml",
             "fixtures/cross-west.yaml", "fixtures/cross-split.yaml",
-            "docs/m2-6-3.md", "manifest/green_tcp_test.mbt",
+            "docs/m2-6-3.md", "docs/m2-6-4.md", "manifest/green_tcp_test.mbt",
         }
         for folder in ["", "cmd/netpol", "manifest", "internal/syntax", "docs"]:
             for path in (ROOT / folder).iterdir():
@@ -158,7 +182,9 @@ def verify(work):
                        "cross-local.yaml", ["lost", "gained"])
     comparison_example(caller, package, candidate, "m2-6-2.md", "all_tcp",
                        "cross-west.yaml", ["786420", "false", "red/p", "blue/p"])
-    print(f"Verified {len(names)} files, {BASELINE} and {RELEASED} APIs, both comparisons on Wasm and JS")
+    check_summary_cli(candidate)
+    print(f"Verified {len(names)} files, {BASELINE} and {RELEASED} APIs, "
+          "both comparisons and unpacked --summary-only CLI on Wasm and JS")
 
 
 if __name__ == "__main__":

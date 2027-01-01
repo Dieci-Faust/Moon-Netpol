@@ -13,10 +13,11 @@ fn describe_side_counts(
 }
 
 ///|
-/// Reserve two bytes per line for possible CRLF translation. No summary is
-/// printed until every range has passed the output budget check.
+/// Both formats consume the same fully validated report. Reserve two bytes
+/// per emitted line for possible CRLF translation, including the last line.
 fn render_tcp(
   report : @policy.TcpComparison,
+  summary_only~ : Bool = false,
   limit~ : Int32 = 4194304,
 ) -> String raise @policy.Problem {
   let lines = []
@@ -37,17 +38,25 @@ fn render_tcp(
     remaining = room - size
     lines.push(text)
   }
+  let ranges = report.ranges.length()
+  let suffix = if summary_only {
+    " mode=summary-only details=omitted omitted_ranges=\{ranges}"
+  } else {
+    ""
+  }
   line(
-    "TCP 1..65535 pairs=\{report.pairs} covered=\{report.total} representatives=\{report.representatives} evidence_units=\{report.evidence_units} ranges=\{report.ranges.length()} same_access=\{report.same_access()} evidence_only=\{report.evidence_only}",
+    "TCP 1..65535 pairs=\{report.pairs} covered=\{report.total} representatives=\{report.representatives} evidence_units=\{report.evidence_units} ranges=\{ranges} same_access=\{report.same_access()} evidence_only=\{report.evidence_only}\{suffix}",
   )
   line("final \{describe_counts(report.access,report.total)}")
   line(describe_side_counts("egress", report.egress, report.total))
   line(describe_side_counts("ingress", report.ingress, report.total))
-  for span in report.ranges {
-    let row = span.representative
-    line(
-      "ports=\{row.query.port}..\{span.last_port} | \{render_comparison(row)}",
-    )
+  if !summary_only {
+    for span in report.ranges {
+      let row = span.representative
+      line(
+        "ports=\{row.query.port}..\{span.last_port} | \{render_comparison(row)}",
+      )
+    }
   }
   lines.join("\n")
 }
