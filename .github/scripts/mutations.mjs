@@ -36,6 +36,14 @@ const peers = [
 ];
 const validationFailure = / FAILED: expected error, but no error is raised/;
 const groups = [
+  ["manifest/green_tcp_test.mbt", "all TCP: green distinguishes local, west and split at every port", / FAILED: wrong green comparison: local pair 0->3 at 1, port 1/, [
+    // Wrong reasons outside 443 preserve every final permission and interval boundary.
+    ["skip-peer-on-port-miss", "tcp_plan.mbt", "j, peers[j], port_ok", "j, port_ok && peers[j], port_ok"],
+  ]],
+  ["tcp_limits_wbtest.mbt", "TCP scale: isolate representative and evidence budgets by adding one port", / FAILED: expected tcp\.(queries after port 33333|evidence after port 57142)/, [
+    ["allow-first-query-overflow", "tcp_comparison.mbt", "pairs * segments.to_int64() <= 200000L", "pairs * segments.to_int64() <= 200004L"],
+    ["allow-one-extra-entry", "tcp_plan.mbt", "400000L - budget.evidence", "400001L - budget.evidence"],
+  ]],
   ["tcp_limits_wbtest.mbt", "TCP endpoints, duplicate, adjacent and one-version ports, reversed order", / FAILED: (port union|merge evidence|equal totals|isolation weight)/, [
     ["skip-old-ports", "tcp_plan.mbt", "[before, after]", "[after, after]"],
     ["skip-new-ports", "tcp_plan.mbt", "[before, after]", "[before, before]"],
@@ -49,6 +57,7 @@ const groups = [
     ["ignore-evidence-cap", "tcp_plan.mbt", "400000L - budget.evidence", "400000L"],
   ]],
   ["tcp_limits_wbtest.mbt", "TCP output limit includes unchanged ranges and never returns a prefix", / FAILED: range cap/, [
+    ["allow-one-extra-range", "tcp_comparison.mbt", "ranges.length() < MAX_TCP_RANGES", "ranges.length() < MAX_TCP_RANGES + 1"],
     ["allow-extra-ranges", "tcp_comparison.mbt", "ranges.length() < MAX_TCP_RANGES", "ranges.length() < MAX_TCP_RANGES + 2"],
   ]],
   ["comparison_test.mbt", "comparison independent two-sided permission and isolation table", / FAILED: states=\d+,\d+/, [
@@ -180,8 +189,8 @@ try {
     }
     test(file, name);
   }
-  assert.equal(seen.size, 49);
-  console.log("49/49 mutations detected on each target, clean baselines restored");
+  assert.equal(seen.size, 53);
+  console.log("53/53 mutations detected on each target, clean baselines restored");
 } finally {
   assert.equal(dirname(resolve(dir)), parent);
   assert.match(basename(dir), /^moon-netpol-mutations-[A-Za-z0-9]{6}$/);

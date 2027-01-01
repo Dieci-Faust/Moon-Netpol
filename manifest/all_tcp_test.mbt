@@ -24,12 +24,13 @@ fn check_tcp_counts(
   before : Int32,
   gained : Int32,
   lost : Int32,
+  total~ : Int32 = 786420,
 ) -> Unit raise {
   assert_eq(actual.before_allowed, before.to_int64())
   assert_eq(actual.after_allowed, (before + gained - lost).to_int64())
   assert_eq(actual.gained, gained.to_int64())
   assert_eq(actual.lost, lost.to_int64())
-  assert_eq(actual.unchanged, (786420 - gained - lost).to_int64())
+  assert_eq(actual.unchanged, (total - gained - lost).to_int64())
 }
 
 ///|

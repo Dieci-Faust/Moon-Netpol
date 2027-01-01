@@ -202,21 +202,148 @@ test "TCP query and evidence ceilings include equality before coalescing" {
 }
 
 ///|
+// Hand-built evidence for "demo/gate" selecting p1 only. In the scale
+// cases all rules match together, or the single new rule misses its port.
+fn tcp_expected_gate(hits : Int32) -> Side {
+  {
+    selected: [
+      {
+        policy: "demo/gate",
+        location: "gate.spec",
+        matched_rules: ReadOnlyArray::makei(hits, i => i),
+        missed_rules: if hits == 0 {
+          [PortMismatch(0)]
+        } else {
+          []
+        },
+      },
+    ],
+  }
+}
+
+///|
+fn check_tcp_span(
+  span : TcpComparisonRange,
+  source : NamespacedName,
+  destination : NamespacedName,
+  port : Int32,
+  last : Int32,
+  old_gate : Side,
+  new_gate : Side,
+) -> Unit raise {
+  let row = span.representative
+  let open : Side = { selected: [], }
+  assert_eq(row.query, { source, destination, port, })
+  assert_eq(span.last_port, last)
+  assert_eq(row.before, { egress: open, ingress: old_gate, })
+  assert_eq(row.after, { egress: open, ingress: new_gate, })
+}
+
+///|
+test "TCP scale: isolate representative and evidence budgets by adding one port" {
+  // Only p1 has an ingress policy. Replace m unrestricted rules with
+  // one on 1..k. Each source contributes m + 3 entries per segment.
+  let open : Side = { selected: [], }
+  let hit = tcp_expected_gate(1)
+  let miss = tcp_expected_gate(0)
+  let cases = [
+    (5, 1, 9998, None),
+    (5, 1, 9999, Some("tcp.queries")),
+    (3, 1, 33332, Some("tcp.queries")), // 199998 → 200004 representatives
+    (2, 5, 49999, Some("tcp.evidence")),
+    (2, 4, 57141, Some("tcp.evidence")), // 57143 × 7 = 400001 after adding one
+  ]
+  for (n, m, k, limit) in cases {
+    let s = tcp_population(n)
+    let old = {
+      ..tcp_gate([]),
+      ingress: Some(Array::make(m, { peers: [], ports: [], })),
+    }
+    let before = { ..s, policies: [old], }
+    let ports = Array::makei(k, i => tcp_exact(i + 1))
+    let after = { ..s, policies: [tcp_gate(ports)], }
+    let report = compare_all_tcp(before, after)
+    let pairs = n * (n - 1)
+    assert_eq(report.total, (pairs * 65535).to_int64())
+    assert_eq(report.representatives, (pairs * (k + 1)).to_int64())
+    assert_eq(report.evidence_units, ((n - 1) * (m + 3) * (k + 1)).to_int64())
+    let lost = ((n - 1) * (65535 - k)).to_int64()
+    let only = if m == 1 { 0L } else { ((n - 1) * k).to_int64() }
+    assert_eq(report.access.lost, lost)
+    assert_eq(report.evidence_only, only)
+    assert_eq(report.ingress.evidence_changed, only + lost)
+    assert_eq(report.ingress.isolation_changed, 0L)
+    let spans = report.ranges
+    let previous = tcp_expected_gate(m)
+    let mut cursor = 0
+    for i, src in s.pods {
+      for j, dst in s.pods {
+        if i == j {
+          continue
+        }
+        let (a, b) = (src.id, dst.id)
+        if j == 1 {
+          check_tcp_span(spans[cursor], a, b, 1, k, previous, hit)
+          cursor += 1
+          check_tcp_span(spans[cursor], a, b, k + 1, 65535, previous, miss)
+        } else {
+          check_tcp_span(spans[cursor], a, b, 1, 65535, open, open)
+        }
+        cursor += 1
+      }
+    }
+    assert_eq(spans.length(), cursor)
+    if limit is Some(limit) {
+      ports.push(tcp_exact(k + 1))
+      let rejected = try compare_all_tcp(before, after) catch {
+        Unsupported(path, _) => path == limit
+        _ => false
+      } noraise {
+        _ => false
+      }
+      assert_true(rejected, msg="expected \{limit} after port \{k + 1}")
+    }
+  }
+}
+
+///|
 test "TCP output limit includes unchanged ranges and never returns a prefix" {
   let s = tcp_population(2)
-  let ports = Array::makei(19999, i => tcp_exact((i + 1) * 2))
+  let ports = Array::makei(19997, i => tcp_exact((i + 1) * 2))
   let fresh = { ..s, policies: [tcp_gate(ports)], }
-  let result = compare_all_tcp(s, fresh)
-  assert_eq(result.ranges.length(), 40000)
-  assert_eq(result.access.lost, 45536L)
-  ports.push(tcp_exact(40000))
-  let rejected = try compare_all_tcp(s, fresh) catch {
-    Unsupported("tcp.ranges", _) => true
-    _ => false
-  } noraise {
-    _ => false
+  let a = s.pods[0].id
+  let b = s.pods[1].id
+  let open : Side = { selected: [], }
+  let hit = tcp_expected_gate(1)
+  let miss = tcp_expected_gate(0)
+  for k in [19998, 19999] {
+    ports.push(tcp_exact(2 * k))
+    let result = compare_all_tcp(s, fresh)
+    let segments = 2 * k + 1
+    assert_eq(result.total, 131070L)
+    assert_eq(result.representatives, (2 * segments).to_int64())
+    assert_eq(result.evidence_units, (2 * segments).to_int64())
+    assert_eq(result.ranges.length(), segments + 1)
+    assert_eq(result.access.lost, (65535 - k).to_int64())
+    for p in 1..<segments {
+      let expected = if p % 2 == 0 { hit } else { miss }
+      check_tcp_span(result.ranges[p - 1], a, b, p, p, open, expected)
+    }
+    check_tcp_span(result.ranges[2 * k], a, b, segments, 65535, open, miss)
+    check_tcp_span(result.ranges[segments], b, a, 1, 65535, open, open)
   }
-  assert_true(rejected, msg="range cap")
+  // The final endpoint adds only one record. An interior port adds two.
+  for extra in [65535, 40000] {
+    ports.push(tcp_exact(extra))
+    let rejected = try compare_all_tcp(s, fresh) catch {
+      Unsupported("tcp.ranges", _) => true
+      _ => false
+    } noraise {
+      _ => false
+    }
+    assert_true(rejected, msg="range cap")
+    ignore(ports.pop())
+  }
 }
 
 ///|

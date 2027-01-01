@@ -2,27 +2,29 @@
 
 ## 下一位 AI 从这里开始
 
-**2027-01-01（UTC） · 第三轮源码复审通过。** 回溯点 `checkpoint-2027-01-01-r3` 包含 #3 补验及 M2.6.2（#4）。先看[验收与手算表](docs/m2-6-2.md)、[开发日志](docs/development-log.md)和[第四轮任务](ROADMAP.md#第四轮)。注册表 0.2.0 不含两个比较入口。第四轮保留旧产物，先复核 green 的全端口反例和 4 MiB 前后边界，暂不改预算、访问集群或发布。
+**2027-01-01（UTC） · M2.6.3 第四轮复审。** 源码检查点 `checkpoint-2027-01-01-r4`。先看[第四轮复测与规模表](docs/m2-6-3.md)、[开发日志](docs/development-log.md)和[第五轮](ROADMAP.md#第五轮)。本轮增加测试和核验脚本，生产代码、限额、接口与版本未变。注册表 0.2.0 不含两个比较入口。
+
+- 在新目录复制全部源码，包含 [green 全域测试](manifest/green_tcp_test.mbt)和[专项文档](docs/m2-6-3.md)。候选包必须同时包含这两项。沿用 RC1 和已缓存的注册表依赖，保留原件、包、构建及复验目录。第五轮只做本地工作，未授权远程操作、发布、集群访问或留出集验证。
+- [原四 Pod 全域测试](manifest/all_tcp_test.mbt)与[指定查询反例](manifest/peer_variants_test.mbt)都保留。green/p 在新旧两份文件中都要存在。用手写来源表逐点核对三组各 1,310,700 项和 34 条有序区间。特别核对 west 的 green/p → blue/q 在 443 新增许可，其余端口从对端和端口都错变为只错端口。
+- [预算测试](tcp_limits_wbtest.mbt)和[真实 CLI](.github/scripts/check-tcp-cli.py)分开复跑。40,000 条记录在 API 成功，CLI 已触发 `tcp.output`。2 Pod 用最后一条记录从恰好 4 MiB 变成多一字节，100 Pod 用名称增长复核剩 88 字节。超限只允许一行诊断。下一步优先评估大报告的使用需求，保留完整证据及原子失败约定，地址条件与真实 CNI 另行规划。
 
 - [全端口入口](tcp_comparison.mbt)与 [CLI](cmd/netpol/tcp.mbt) 按旧版 Pod 顺序输出闭区间。复核[分段与规则索引](tcp_plan.mbt)时保持按版本和方向独立选择，区间只能在同一对内按两版完整证据相等合并。保留[计算、证据、记录和字节预算](docs/design.md#m262-全部有向对与-tcp-目的端口)。
 - `FILE --complete --compare-all OTHER` 对照 `cross.yaml` 和 `cross-west.yaml`，必须有 786,420 项、增撤各一。单看两版允许总数会漏掉变化。不要把 `cross-local.yaml` 当成 west，另验 [green 反例](manifest/peer_variants_test.mbt)与 `cross-split.yaml`。
 
 - [根包比较](comparison.mbt)复用两个独立的 `ScopedBatch`，先全量验证再核对身份和有效标签，包括未查询对象。别复用另一版的端点或策略选择。分列两侧变化，只有许可和隔离都不变且证据不同时才标记 `evidence_only`。
 - [CLI](cmd/netpol/main.mbt) 用 `FILE --complete --compare OTHER NS/POD NS/POD PORT ...`。按[两个夹具的 12 项命令](docs/m2-6-1.md#复现主样例)核对 443 上各允许 8 项，第 3 行收回、第 9 行新增。再核对批末错误和原有命令。
-- 本轮三端调试、发布测试各 99/99，见[复测步骤](docs/m2-6-2.md#复测步骤)。下一步评审未提交文件与预算，按[路线跟踪 #1](https://github.com/Dieci-Faust/Moon-Netpol/issues/1)另行决定后续范围。
+- 第四轮本机 Wasm、JS、Windows Native 调试和发布测试各 101/101。CLI 每端 11 份报告、14 次预算拒绝、4 次快照错误。第三轮 99/99 和逐点性能样本保留在[第三轮验收](docs/m2-6-2.md)。
 
 **[Mooncakes 0.2.0](https://mooncakes.io/docs/Dieci-Faust/moon_netpol) 已发布并通过注册表安装复验。** 发布源码为 [1da9afb](https://github.com/Dieci-Faust/Moon-Netpol/commit/1da9afbffd9a45e6b4a19899bd7bebb631d7dc84)。M2.1–M2.5 已实现，外审 D1–D5 已处理。[议题 #2](https://github.com/Dieci-Faust/Moon-Netpol/issues/2) 五项验收已通过。保留 0.1.0 兼容基线，不重复发布 0.2.0。
 
-1. **先定位版本。** 运行下列只读命令。保留工作树中的本地改动，按提交核对 CI。
+1. **先定位版本。** 在本地运行下列只读命令，保留工作树中的改动。后续如有远程核验授权，再按提交核对 CI。
 
    ```sh
    git status -sb
    git log -3 --oneline
-   git ls-remote origin refs/heads/main refs/heads/ci/m2-0.2.0-rc1
-   gh issue view 2
-   gh issue view 3
-   gh issue view 4
-   gh run list --commit "$(git rev-parse HEAD)"
+   git rev-parse HEAD
+   git cat-file -t refs/tags/checkpoint-2027-01-01-r4
+   git rev-parse 'refs/tags/checkpoint-2027-01-01-r4^{}'
    ```
 
 2. **区分交付物。** 发布提交的[三平台 CI](https://github.com/Dieci-Faust/Moon-Netpol/actions/runs/52931641072)和[离线对照与变异](https://github.com/Dieci-Faust/Moon-Netpol/actions/runs/52931641104)均通过。Wasm、JS、Windows Native 各 79 项测试通过，外部对照 408 项一致，Wasm、JS 各检出 33 项变异。注册表包 46 个文件与发布提交逐项一致，校验值见[发布日志](docs/development-log.md)。不要混用 01d12ac 审阅源码 ZIP 的摘要。
@@ -74,7 +76,7 @@ M2 的 `LabelSelector.validate` 统一检查每项表达式。保留同键重复
 - 保留旧单空间夹具中省略 Namespace 标签的输入。它在旧入口有效，M2 矩阵必须拒绝。验证新模式请用 `fixtures/cross.yaml`，4 个 Pod 的有向矩阵每端口 12 格。最终独立审查与干净包结果见[开发日志](docs/development-log.md)。
 - 旧 `parse` 先拒绝扩展再投影。不要绕过这个检查。对照 [M2 清单测试](manifest/cluster_test.mbt) 保留 `1__2`、`1e_2` 和 `4_43` 的回归。两条 CLI 路径都应在全部结果成功后才打印。
 - [审计回归](manifest/audit_test.mbt)同时核对新旧入口。Guard 在事件层区分裸空节点、显式空值与引号字符串，按原始文档、映射键和列表下标恢复差异。只跳过空文档。不要将空值 peer 选择器转为 `{}`，不要把未知标签转为已知空集合。保留日期原串，依据见[设计文档](docs/design.md)。禁止大小写变体遮蔽所读的 metadata 字段或 Pod 的 hostNetwork，标签键仍区分大小写。
-- [表达式枚举](m2_expressions_test.mbt)、[矩阵上界](matrix_limits_wbtest.mbt)与[全端口上限](tcp_limits_wbtest.mbt)随根模块测试执行。运行 `node .github/scripts/mutations.mjs` 在隔离副本验证 Wasm、JS 各 49 项变异，含 7 项指定查询与 9 项全端口比较。只认指定测试的目标断言失败，编译错误、过滤不到测试或靶点消失均视为脚本失败。更改源码时同步检查靶点唯一性。
+- [表达式枚举](m2_expressions_test.mbt)、[矩阵上界](matrix_limits_wbtest.mbt)与[全端口上限](tcp_limits_wbtest.mbt)随根模块测试执行。运行 `node .github/scripts/mutations.mjs` 在隔离副本验证 Wasm、JS 各 53 项变异，含 7 项指定查询与 13 项全端口比较。只认指定测试的目标断言失败，编译错误、过滤不到测试或靶点消失均视为脚本失败。更改源码时同步检查靶点唯一性。
 - 以 CI 的 `1.0.0-rc1+3c0520448` 复核格式及 `.mbti`。RC3 的 `moon check` 默认改写生成文件首行，复核发布源码时用 `moon check --no-mbti`，再逐项核对包文件。运行 `moon coverage analyze -- -f full_summary` 取覆盖点，`moon coverage analyze -- -f cobertura -o _build/coverage.xml` 取行覆盖率。保持 M1 和 M2 各自的基准口径，跟踪 M1 Wasm 耗时波动。
 
 ## Playgrounds 示例的边界

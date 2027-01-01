@@ -111,6 +111,7 @@ def verify(work):
             "cmd/netpol/main.mbt", "cmd/netpol/moon.pkg",
             "fixtures/policies.yaml", "fixtures/cross.yaml", "fixtures/cross-local.yaml",
             "fixtures/cross-west.yaml", "fixtures/cross-split.yaml",
+            "docs/m2-6-3.md", "manifest/green_tcp_test.mbt",
         }
         for folder in ["", "cmd/netpol", "manifest", "internal/syntax", "docs"]:
             for path in (ROOT / folder).iterdir():

@@ -1,4 +1,18 @@
 ///|
+fn green_documents() -> String {
+  (
+    #|---
+    #|apiVersion: v1
+    #|kind: Namespace
+    #|metadata: {name: green, labels: {zone: west}}
+    #|---
+    #|apiVersion: v1
+    #|kind: Pod
+    #|metadata: {namespace: green, name: p, labels: {role: client}}
+  )
+}
+
+///|
 test "west, local and split peers differ even when grant counts agree" {
   let original = cross_text()
   let west = @fs.read_file_to_string("fixtures/cross-west.yaml").replace_all(
@@ -66,15 +80,7 @@ test "west, local and split peers differ even when grant counts agree" {
       }
     }
   }
-  let extra =
-    #|---
-    #|apiVersion: v1
-    #|kind: Namespace
-    #|metadata: {name: green, labels: {zone: west}}
-    #|---
-    #|apiVersion: v1
-    #|kind: Pod
-    #|metadata: {namespace: green, name: p, labels: {role: client}}
+  let extra = green_documents()
   let three = @manifest.parse_cluster(original + extra, complete=true)
   let q = { ..queries[2], source: { namespace_name: "green", name: "p", }, }
   assert_true(

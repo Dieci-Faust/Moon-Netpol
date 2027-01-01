@@ -103,7 +103,19 @@ moon run cmd/netpol --target wasm -- fixtures/cross.yaml --complete --compare-al
 
 比较上限包括 200,000 个双版代表、400,000 项策略与规则证据、40,000 条合并区间。CLI 另限 4 MiB，每行预留两字节换行。超限整批返回 `UNSUPPORTED`，不输出部分统计。MoonBit 调用 `@netpol.compare_all_tcp(before, after)`。见[调用示例、独立穷举及测量方法](docs/m2-6-2.md)。
 
-在原四个 Pod 中，上面的 west 和只留 Pod 条件得到相同许可。两版同时加入另一个 west 命名空间的 client 后，只有 west 变体会放行这个来源到 blue/q 的 443。[拆成两个 peer](fixtures/cross-split.yaml)则表示任选一个条件，在原样例中新增 red/q 和 blue/p 到 blue/q 的 443 许可。
+**用第三个命名空间区分三种写法。** 四 Pod 时，west 和只留 Pod 条件的许可相同。给旧版和新版都加上 west 的 `green/p`（client）后，20 对共 1,310,700 项。只有 west 新增 `green/p → blue/q:443`。从同一基线改为 local、west、[拆成两个 peer](fixtures/cross-split.yaml)，分别新增 / 收回 1/1、2/1、2/0。每组另有至少 131,068 项仅改变了未命中原因。
+
+在第四轮源码检查点 `checkpoint-2027-01-01-r4` 执行以下命令，可复验这三个反例及预算边界。使用 CI 的 MoonBit `1.0.0-rc1+3c0520448` 和 Python 3。详见[输入、逐点预期和规模表](docs/m2-6-3.md)。
+
+```sh
+moon check --target wasm --deny-warn
+moon test manifest/green_tcp_test.mbt --target wasm --frozen --deny-warn
+moon test tcp_limits_wbtest.mbt --target wasm --frozen --deny-warn
+moon build cmd/netpol --target wasm --release --frozen --deny-warn
+python -X utf8 .github/scripts/check-tcp-cli.py wasm
+```
+
+**读懂超限诊断。** `tcp.queries` 和 `tcp.evidence` 在区间合并前计费，`tcp.ranges` 检查合并后的记录数，`tcp.output` 检查 CLI 整份报告的字节数。即使没有策略，示例中 100 个短名 Pod 能打印 9,900 条记录，101 个就会超过 4 MiB。名称长度、端口和策略都会影响结果，不能据此设定统一的 Pod 数上限。上述超限均退出 3，只打印一行诊断。
 
 ## 命令行示例
 
