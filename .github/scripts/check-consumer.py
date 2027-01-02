@@ -10,9 +10,10 @@ ROOT = Path(__file__).resolve().parents[2]
 LIB = "Dieci-Faust/moon_netpol"
 BASELINE = "0.1.0"
 RELEASED = "0.2.0"
-CANDIDATE = "0.2.0"
+CANDIDATE = "0.3.0"
+FWCHECK = "Dieci-Faust/moon_fwcheck"
+CANDIDATE_FWCHECK = "0.5.0"
 DEPENDENCIES = {
-    "Dieci-Faust/moon_fwcheck": "0.3.0",
     "moonbit-community/yaml": "0.0.10",
     "moonbitlang/x": "0.5.10",
 }
@@ -34,11 +35,15 @@ def check_tree(folder, version, source):
     tree = json.loads(moon(folder, "tree", "--json"))
     require(tree["status"] == "success", tree)
     expected = {name: (number, "registry") for name, number in DEPENDENCIES.items()}
+    # Both published baselines still resolve the original public fwcheck API.
+    expected[FWCHECK] = (CANDIDATE_FWCHECK if version == CANDIDATE else "0.3.0", "registry")
     expected[LIB] = (version, source)
     for i, module in enumerate(tree["modules"]):
         if i != tree["root"]:
             actual = module["version"], module["source"]["kind"]
             require(expected.pop(module["name"], None) == actual, module)
+            if module["name"] == LIB and source == "local":
+                require((folder.parent / "candidate").samefile(module["source"]["path"]), module)
     require(not expected, expected)
 
 
@@ -140,6 +145,7 @@ def verify(work):
     manifest = (ROOT / "moon.mod").read_text(encoding="utf-8")
     version = re.search(r'^version = "([^"]+)"', manifest, re.M).group(1)
     require(version == CANDIDATE, f"Expected {CANDIDATE}, found {version}")
+    require(f'"{FWCHECK}@{CANDIDATE_FWCHECK}"' in manifest, "Unexpected candidate dependency")
     description = re.search(r'^description = "([^"]+)"', manifest, re.M).group(1)
     opening = (ROOT / "README.md").read_text(encoding="utf-8").split("\n\n", 2)[1]
     require(opening == description, "README opening differs from moon.mod description")
@@ -172,8 +178,8 @@ def verify(work):
 
     readme = (candidate / "README.md").read_text(encoding="utf-8")
     scoped, package, legacy = re.findall(r"```moonbit\n(.*?)```", readme, re.S)
-    require(f"moon add {LIB}@{version}" in readme.splitlines(),
-            f"README must install {LIB}@{version}")
+    installs = [line.strip() for line in readme.splitlines() if line.strip().startswith(f"moon add {LIB}")]
+    require(installs == [f"moon add {LIB}@{version}"], f"Unexpected README install commands: {installs}")
     caller = work / "caller"
     client(caller, BASELINE)
     expected = ["true", "false", "0"]
@@ -183,6 +189,7 @@ def verify(work):
 
     released = work / "released"
     client(released, RELEASED)
+    example(released / "legacy", package, legacy, expected)
     scoped_example(released / "scoped", package, candidate, scoped)
     check_tree(released, RELEASED, "registry")
     check_api(released / ".mooncakes" / LIB, candidate)

@@ -2,13 +2,13 @@
 
 用 MoonBit 离线分析 Kubernetes NetworkPolicy，判断同一或不同命名空间的 Pod 之间是否允许 TCP 连接，并列出出站和入站策略的命中规则与未命中原因。
 
-[Mooncakes 0.2.0](https://mooncakes.io/docs/Dieci-Faust/moon_netpol) · [三平台 CI](https://github.com/Dieci-Faust/Moon-Netpol/actions/workflows/ci.yml) · [MIT 许可](LICENSE)
+[Mooncakes](https://mooncakes.io/docs/Dieci-Faust/moon_netpol) · [三平台 CI](https://github.com/Dieci-Faust/Moon-Netpol/actions/workflows/ci.yml) · [MIT 许可](LICENSE)
 
-**0.2.0** 新增跨命名空间分析，支持 `namespaceSelector`、`matchExpressions`、跨空间批量查询和有向矩阵。保留 0.1.0 的单命名空间接口。
+**0.3.0** 依赖 `Dieci-Faust/moon_fwcheck@0.5.0`，可比较两份 NetworkPolicy 快照。既可[指定查询](#指定查询双版比较)，也可[比较全部 TCP 目的端口](#全部-tcp-目的端口比较)，再按需[只看统计](#只看统计)或[定位一条连接](#定位一条连接)。
 
-**双版比较仅在开发源码中提供。** 自 `checkpoint-2027-01-01-r3` 起可比较[指定查询](#指定查询双版比较)或[全部 TCP 目的端口](#全部-tcp-目的端口比较)。第五轮检查点支持[只看统计](#只看统计)，第六轮检查点支持 [`--locate`](#定位一条连接)。Mooncakes 0.2.0 和下方的 0.2.0 发布源码均不含双版比较。
+**兼容旧版。** 保留 0.1.0 的单命名空间接口和 0.2.0 的跨命名空间分析（含 `namespaceSelector`、`matchExpressions`）、批量查询与有向矩阵。0.2.0 不含双版比较。
 
-**第七轮源码样例**可单独[判断双栈 ipBlock 地址条件](#双栈-ipblock-离线样例)。根库、清单解析器及生产 CLI 的支持范围不变。
+**源码中的独立样例**可[判断双栈 ipBlock 地址条件](#双栈-ipblock-离线样例)。根库、清单解析器及生产 CLI 的支持范围不变。
 
 **使用前请确认快照完整。** 只有在提供相关 Pod 和所涉及命名空间的全部 NetworkPolicy 后，才能指定 `--complete` 或 `complete=true`。工具无法自行确认完整性。结果只说明策略是否允许发起连接，无法证明端口在监听、Service 转发正确或网络实际可达。
 
@@ -19,7 +19,7 @@
 
 ## 跨命名空间分析
 
-下载 [0.2.0 发布源码](https://github.com/Dieci-Faust/Moon-Netpol/archive/1da9afbffd9a45e6b4a19899bd7bebb631d7dc84.zip)，解压后进入包含[双命名空间清单](fixtures/cross.yaml)的模块根目录，执行单查、批量和矩阵分析。首次使用时先安装 [MoonBit](https://www.moonbitlang.com/download/) 并运行 `moon update`。本节需要 0.2.0 或更高版本。
+安装 [MoonBit](https://www.moonbitlang.com/download/) 后，进入包含[双命名空间清单](fixtures/cross.yaml)的 Moon-Netpol 模块根目录，首次使用先运行 `moon update`。以下单查、批量和矩阵命令适用于 0.2.0 和 0.3.0。
 
 ```sh
 moon run cmd/netpol --target wasm -- fixtures/cross.yaml --complete red/p blue/q 443
@@ -73,7 +73,7 @@ println(matrix.length())
 
 ## 指定查询双版比较
 
-在包含 [comparison.mbt](comparison.mbt) 的本地源码根目录运行。第一个文件是旧版，`--compare` 后为新版，之后每三项指定源 Pod、目的 Pod 和 TCP 目的端口。`--complete` 同时声明两份快照完整。
+在 Moon-Netpol 0.3.0 模块根目录运行。第一个文件是旧版，`--compare` 后为新版，之后每三项指定源 Pod、目的 Pod 和 TCP 目的端口。`--complete` 同时声明两份快照完整。
 
 ```sh
 moon run cmd/netpol --target wasm -- fixtures/cross.yaml --complete --compare fixtures/cross-local.yaml red/p blue/q 443 blue/p blue/q 443 red/p blue/q 80
@@ -93,7 +93,7 @@ MoonBit 调用 `@netpol.compare_scoped_many(before, after, queries)`，其中两
 
 ## 全部 TCP 目的端口比较
 
-在本地源码根目录运行以下命令。两版必须有相同的 Namespace、Pod 身份和有效标签。每个不同 Pod 的有向对都检查 TCP 目的端口 1–65535。
+在 Moon-Netpol 0.3.0 模块根目录运行以下命令。两版必须有相同的 Namespace、Pod 身份和有效标签。每个不同 Pod 的有向对都检查 TCP 目的端口 1–65535。
 
 ```sh
 moon run cmd/netpol --target wasm -- fixtures/cross.yaml --complete --compare-all fixtures/cross-west.yaml
@@ -119,7 +119,7 @@ moon run cmd/netpol --target wasm -- fixtures/cross.yaml --complete --compare-al
 
 ### 定位一条连接
 
-已知源 Pod、目的 Pod 和 TCP 目的端口时，在新版文件名后加一次 `--locate NS/POD NS/POD PORT`。以下命令可直接在第六轮源码根目录运行。
+已知源 Pod、目的 Pod 和 TCP 目的端口时，在新版文件名后加一次 `--locate NS/POD NS/POD PORT`。
 
 ```sh
 moon run cmd/netpol --target wasm -- fixtures/cross.yaml --complete --compare-all fixtures/cross-west.yaml --locate blue/p blue/q 442
@@ -133,7 +133,7 @@ moon run cmd/netpol --target wasm -- fixtures/cross.yaml --complete --compare-al
 
 四 Pod 时，west 和只留 Pod 条件的许可相同。给旧版和新版都加上 west 的 `green/p`（client）后，20 对共 1,310,700 项。只有 west 新增 `green/p → blue/q:443`。从同一基线改为 local、west、[拆成两个 peer](fixtures/cross-split.yaml)，分别新增 / 收回 1/1、2/1、2/0，另有 131,068、196,602、131,068 项仅改变了未命中原因。
 
-在第六轮本地源码执行以下命令，复验三组反例及三种输出的预算边界。使用 CI 的 MoonBit `1.0.0-rc1+3c0520448` 和 Python 3。原始输入与规模表见[第四轮验收](docs/m2-6-3.md)。
+在含 `.github/scripts` 的 0.3.0 源码仓库根目录执行以下命令，复验三组反例及三种输出的预算边界。使用 CI 的 MoonBit `1.0.0-rc1+3c0520448` 和 Python 3。原始输入与规模表见[第四轮验收](docs/m2-6-3.md)。
 
 ```sh
 moon check --target wasm --deny-warn
@@ -148,14 +148,14 @@ python -X utf8 .github/scripts/check-tcp-cli.py wasm
 
 ## 命令行示例
 
-安装 [MoonBit](https://www.moonbitlang.com/download/) 后，在终端执行以下命令。首次获取依赖需要网络或已有缓存。Wasm 后端无需 Node.js 或 C 工具链。
+安装 [MoonBit](https://www.moonbitlang.com/download/) 后，进入 [Moon-Netpol 源码](https://github.com/Dieci-Faust/Moon-Netpol)或解压后的模块根目录，确认 [moon.mod](moon.mod) 中的版本为 `0.3.0`。首次获取依赖需要网络或已有缓存。Wasm 后端无需 Node.js 或 C 工具链。
 
 ```sh
-git clone https://github.com/Dieci-Faust/Moon-Netpol.git
-cd Moon-Netpol
 moon update
 moon run cmd/netpol --target wasm -- fixtures/policies.yaml --complete
 ```
+
+若只复现本节的 0.2.0 行为，可下载 [0.2.0 发布源码](https://github.com/Dieci-Faust/Moon-Netpol/archive/1da9afbffd9a45e6b4a19899bd7bebb631d7dc84.zip)，或在新克隆的仓库中运行 `git switch --detach 1da9afbffd9a45e6b4a19899bd7bebb631d7dc84`。
 
 省略查询参数时，CLI 对[示例清单](fixtures/policies.yaml)执行以下三项固定查询。使用自己的文件时，请在 `--complete` 后依次指定源 Pod、目的 Pod 和 TCP 目的端口。
 
@@ -192,19 +192,20 @@ moon run cmd/netpol --target wasm -- fixtures/policies.yaml --complete batch api
 |---:|---|---|
 | 0 | 分析成功 | 查询返回 ALLOW 或 DENY，比较返回报告，`--summary-only` 只给统计 |
 | 2 | INVALID | 文件读取失败、非法 YAML、同空间内同类对象重名、非法表达式或端口越界 |
-| 3 | UNSUPPORTED | 命名端口、未支持的选择器、隐式策略方向、本地双版比较的对象或标签不一致、全端口比较超限 |
+| 3 | UNSUPPORTED | 命名端口、未支持的选择器、隐式策略方向、双版比较的对象或标签不一致、全端口比较超限 |
 | 4 | INCOMPLETE | 未声明快照完整、查无 Pod、标签未知或 M2 缺少 Namespace |
 
 ## 安装库并运行示例
 
-在已有 MoonBit 模块根目录执行以下命令。新建示例项目时，先执行 `moon new netpol_demo --user scratch` 和 `cd netpol_demo`。只需直接依赖 Moon-Netpol，Mooncakes 会自动解析 Moon-Fwcheck。下文的单空间调用也适用于 0.1.0。
+Mooncakes 收录 0.3.0 后，在调用方的模块根目录执行以下命令。新建示例项目时，先执行 `moon new netpol_demo --user scratch` 和 `cd netpol_demo`。
 
 ```sh
-moon add Dieci-Faust/moon_netpol@0.2.0
+moon update
+moon add Dieci-Faust/moon_netpol@0.3.0
 moon tree --json
 ```
 
-将下面两个代码块分别写入示例项目的对应文件。示例只包含离线分析所需的字段，不能直接部署到集群。
+只需直接依赖 Moon-Netpol。新项目的依赖树应显示 `moon_netpol@0.3.0` 和传递依赖 `moon_fwcheck@0.5.0` 均来自 `registry`。将下面两个代码块分别写入示例项目的对应文件。单空间示例也适用于 0.1.0、0.2.0，示例清单不能直接部署到集群。
 
 **`cmd/main/moon.pkg`**
 
@@ -277,6 +278,8 @@ false
 | [`@manifest.parse_cluster(text, complete=true)`](manifest/pkg.generated.mbti) | 将多命名空间 YAML 转为 `ClusterSnapshot`，保留未知标签，求值前检查完整性 |
 | [`@netpol.evaluate_scoped(data, q)` 和 `@netpol.evaluate_scoped_many(data, queries)`](cluster_policy.mbt) | 使用带命名空间的 Pod 身份单查或批量查询，返回两侧证据 |
 | [`@netpol.evaluate_matrix(data, 443)`](cluster_policy.mbt) | 返回指定 TCP 目的端口上所有不同 Pod 之间的有向查询及裁决 |
+| [`@netpol.compare_scoped_many(before, after, queries)`](comparison.mbt) | 按查询顺序比较两版的许可、隔离和证据 |
+| [`@netpol.compare_all_tcp(before, after)`](tcp_comparison.mbt) | 返回全部有向对的 TCP 统计和带双版证据的端口区间 |
 | [`@netpol.Port::new(Tcp, Some(443))`](policy_test.mbt) | 直接构造 TCP 端口约束，编译器可推断协议类型，无需另行导入 Moon-Fwcheck |
 
 解析和求值失败时抛出 `Problem`，两个参数依次是位置和原因。`queries[1].destination` 表示第 2 项的目的端。非法名称返回 `Invalid`，名称合法但查无 Pod 返回 `Incomplete`。清单中的 Pod 位置指向 `metadata`，策略位置指向 `spec`。
@@ -297,7 +300,7 @@ moon -C examples/playgrounds run . --target wasm
 
 ## 双栈 ipBlock 离线样例
 
-从第七轮源码根目录运行独立的 M3.1 样例。用法见源码树中的 `examples/ipblock/README.md`。它只用内置的合成记录和注册表依赖 `moon_fwcheck@0.3.0`，不会读取集群或本机网络配置。示例目录不随根模块打包。
+从源码仓库根目录运行独立的 M3.1 样例。用法见源码树中的 `examples/ipblock/README.md`。它只用内置的合成记录和注册表依赖 `moon_fwcheck@0.3.0`，不会读取集群或本机网络配置。示例目录不随根模块打包。
 
 ```sh
 moon -C examples/ipblock run . --target wasm
@@ -347,7 +350,7 @@ moon -C examples/ipblock test --target wasm --deny-warn
 
 ## 构建与验证
 
-以下命令在 Moon-Netpol 仓库根目录执行。JS 后端需安装 Node.js。
+以下命令在 Moon-Netpol 0.3.0 模块根目录执行，需要能解析 Moon-Fwcheck 0.5.0。JS 后端需安装 Node.js。发行前的隔离联调见[候选验收](docs/design.md#030-候选验收)。
 
 ```sh
 moon check --target wasm --deny-warn
@@ -365,7 +368,7 @@ moon install ./cmd/netpol --bin ./_build/bin
 ./_build/bin/netpol fixtures/policies.yaml --complete web api 443
 ```
 
-如需从源码复验打包内容，先运行 `moon package --list --frozen`，再用 Python 3 运行 `python -X utf8 .github/scripts/check-consumer.py`。脚本核对安装版本和包内文件，以注册表中的 0.1.0 和 0.2.0 检查公开接口兼容性，并在临时目录用 Wasm 和 JS 对本地打包结果执行单空间、跨空间和双版比较示例，再从解包目录运行 `--summary-only` 和 `--locate`。本地模块仍沿用 0.2.0 版本号，打包结果仅用于开发验证。
+主包 0.5.0 从注册表实装通过后，可在无工作区覆盖的源码仓库副本中运行 `moon check`、`moon package --list --frozen` 和 `python -X utf8 .github/scripts/check-consumer.py`。脚本核对安装命令与模块版本、包内文件与源码，分别检查注册表 0.1.0、0.2.0 的公开接口兼容性，再用 Wasm 和 JS 对解包后的 0.3.0 执行单空间、跨空间和双版比较示例及 `--summary-only`、`--locate`。
 
 0.1.0 发布时，Wasm、JS 和 Windows Native 各通过 37 项测试。[判定矩阵](matrix_test.mbt)覆盖 512 组组合。[独立离线对照](docs/comparison.md)中，72 项最终裁决均与手写预期和 netpol-analyzer v1.4.4 一致。对照范围限于双方支持的合成清单，未进行集群或 CNI 实测。
 

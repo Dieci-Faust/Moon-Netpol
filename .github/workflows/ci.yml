@@ -51,12 +51,14 @@ jobs:
           moon tree --json | node -e '
             const tree = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
             if (tree.status !== "success") throw new Error("Dependency resolution failed");
-            if (tree.modules.length !== 4 || tree.modules[tree.root].workspace_member ||
+            const root = tree.modules[tree.root];
+            if (root.name !== "Dieci-Faust/moon_netpol" || root.version !== "0.3.0" ||
+                root.source.kind !== "local" || root.workspace_member || tree.modules.length !== 4 ||
                 tree.modules.some((m, i) => i !== tree.root && m.source.kind !== "registry")) {
               throw new Error("Expected the root and exactly three registry dependencies");
             }
             for (const [name, version] of Object.entries({
-              "Dieci-Faust/moon_fwcheck": "0.3.0",
+              "Dieci-Faust/moon_fwcheck": "0.5.0",
               "moonbit-community/yaml": "0.0.10",
               "moonbitlang/x": "0.5.10"
             })) {

@@ -1,6 +1,20 @@
 # Moon-Netpol 维护与交接
 
+**2027-01-02 UTC · 总负责人 · 联合发行。** [主仓 v0.5.0](https://github.com/Dieci-Faust/Moon-Fwcheck/releases/tag/v0.5.0) 已通过[三平台和 Pages](https://github.com/Dieci-Faust/Moon-Fwcheck/actions/runs/53281108473)。本人在无工作区覆盖的空项目确认来自 Mooncakes，596 件与提交归档一致，Wasm 和 JS 的 SSH 收回数均为 255、128、0。0.3.0 直接依赖该版。补验历史 0.2.0 的单空间示例，保留两份旧版及使用本版的跨空间与双版示例。本仓提交、复建、托管 CI 和上架后实装结果随发行另记在本机 `_build/release050-20270102/handoff.md`。
+
 ## 下一位 AI 从这里开始
+
+**2027-01-02 UTC · R15.5 发行前文档。** [README](README.md#安装库并运行示例)按 Netpol 0.3.0 写明上架后的安装与比较用法。[消费者检查](.github/scripts/check-consumer.py)按模块版本校验安装命令和主包版本。离线版本正反例、示例与原演练包比对通过。见[开发日志](docs/development-log.md)及本机 `_build/release050-20270102/docs/handoff.md`。
+
+总负责人先核对主包 0.5.0 的正式指纹和无覆盖安装，再用正式依赖复建、重打包和复跑消费者，按同一提交验两套 CI。Netpol 0.3.0 上架后按[第 5 步](#发布与复验)复验。本次未执行这些步骤。
+
+### R15.5 前期记录
+
+**2027-01-02 UTC · R15.5 总负责人联调。** 首轮隔离索引演练使用本地归档，确认 Netpol 0.3.0 解析至 Fwcheck 0.5.0，Wasm 和 JS 各 109 项通过。总验收记录见本机 `_build/r155-20270102/handoff.md`。当时未提交、推送或发布，安装入口仍为 0.2.0。
+
+**2027-01-02（UTC） · R15.5 本地候选。** 暂停 R16。先读[联合发行准备](ROADMAP.md#r155-联合发行准备)、[候选验收](docs/design.md#030-候选验收)及[最新日志](docs/development-log.md)。根模块升为 `moon_netpol@0.3.0`，仅使用 `moon_fwcheck@0.5.0` 公开根包。主包 0.3.0 约束适用于历史版本和独立样例。保留 0.1.0、0.2.0 的注册表消费者、独立样例和历史证据。
+
+- 本轮结果来自仓外 `moon work init fw net` 和实际种子 ZIP。三端六组各 109/109，根模块四份接口无差异，68 个包成员与源码一致。局部联调脚本和原始记录见 `_build/r155-20270102/net155/handoff.md`，正式 CI 不接受本地主包覆盖。
 
 **2027-01-01（UTC） · M3.1 独立 CI 补验。** [三平台 CI](.github/workflows/ci.yml)新增 [ipBlock 样例检查](examples/ipblock/README.md#持续集成)。根测试不运行这个模块。Windows 本地用 RC1、Node 24 和 Git Bash 执行了实际步骤，Wasm、JS 各 9/9，输出与九行手写预期逐字节一致。新增步骤未在托管环境运行。后续核对主工作流中该步骤与根包排除检查。独立离线对照工作流的路径过滤未变。详见[最新日志](docs/development-log.md)。
 
@@ -69,7 +83,7 @@
 
 | 文件 | 读者与更新内容 |
 |---|---|
-| [README.md](README.md) | 面向使用者。更新与本次工作相关的安装、示例、输出、接口、限制或验证结论。对外安装命令指向已发布版本，正式发布时同步核对模块版本，未发布的变化明确标注 |
+| [README.md](README.md) | 面向使用者。更新与本次工作相关的安装、示例、输出、接口、限制或验证结论。安装命令对应模块版本，发行前注明上架后使用，实装结论单独记录 |
 | [agent.md](agent.md) | 面向接手者。同步当前阶段、实现入口、约束、检查方法和遗留事项。保留本节的每次更新要求 |
 | [开发日志](docs/development-log.md)、[路线图](ROADMAP.md)、[设计文档](docs/design.md) | 分别同步实际修改与复验记录、阶段验收状态、语义约定和手写预期 |
 
@@ -87,7 +101,7 @@ M2 的 `LabelSelector.validate` 统一检查每项表达式。保留同键重复
 | [manifest/parse.mbt](manifest/parse.mbt)、[manifest/rules.mbt](manifest/rules.mbt)、[manifest/yaml.mbt](manifest/yaml.mbt) | YAML、策略转换与诊断。两条入口共用本仓 [internal/syntax](internal/syntax/labels.mbt)。保留[清单回归](manifest/manifest_test.mbt)中的防截断、空键和歧义值检查 |
 | [cmd/netpol/main.mbt](cmd/netpol/main.mbt) | 仅处理参数、离线文件、输出与退出码。错误诊断保持单行，见 [CLI 测试](cmd/netpol/main_wbtest.mbt) |
 
-- 核心算法、语义和关键测试使用 MoonBit。只通过 Mooncakes 正式包 `Dieci-Faust/moon_fwcheck@0.3.0` 的公开根包复用能力。禁止导入上游 internal、路径替代、复制或修改主仓源码、依赖其他配套仓。上游能力缺口先记录最小签名、用例和兼容性。
+- 核心算法、语义和关键测试使用 MoonBit。0.3.0 正式构建只通过 Mooncakes 的 `Dieci-Faust/moon_fwcheck@0.5.0` 公开根包复用能力。禁止导入上游 internal、路径替代、复制或修改主仓源码、依赖其他配套仓。上游能力缺口先记录最小签名、用例和兼容性。
 - 旧入口限定单命名空间、空选择器或 `matchLabels`。两种入口都只分析不同普通 Pod、显式 `policyTypes`、TCP 数字端口。先校验整个快照，再校验查询。保留完整性声明，区分已知空标签和未知标签。`Invalid`、`Unsupported`、`Incomplete` 都要保留位置和原因，不能推断成确定裁决。
 - 同方向取允许规则的并集，源出站与目的入站取交集。保留两侧所有选中策略及位置，每条规则恰有一次命中或未命中记录。结果与证据只读。批量缓存按 Pod 和方向划分，仅限本次调用。查询失败不返回部分结果。
 - 仅使用附件或合成清单。不得读取主机规则或集群凭据，不连接或更改集群，不修改网络或主动发包。推送、打标签、发布及向外发送材料须有明确授权。
@@ -134,4 +148,4 @@ git diff --cached --check
 2. **核对简介与安装。** README 首段、`moon.mod` 的 description 和 GitHub 中文简介应一致说明跨命名空间能力。同步五份文档。保留 [check-consumer.py](.github/scripts/check-consumer.py) 的 `BASELINE = "0.1.0"` 用于旧版 API，安装命令单独对照模块版本。保留三段 MoonBit 示例及独立 Playgrounds 的旧版依赖。发布前不要声称新包已可安装。
 3. **复验最终提交。** 在干净副本按上节执行检查、测试和 CLI 回归，有 C 工具链时补 Native 与本地安装。依次执行 `moon check`、`moon package --list --frozen`、`python -X utf8 .github/scripts/check-consumer.py`。按最终 SHA 核对两套 CI。仅改文档时[对照工作流](.github/workflows/compare.yml)可能不触发，可在获准的候选分支手动运行。
 4. **预检与发布。** 获授权后在同一干净副本执行 `moon publish --dry-run`。moon 0.1.20261126 会新建解压目录，给 publish 加 `--frozen` 会阻止安装依赖。预检失败先修复复验。仅在明确获准正式发布且预检通过后执行 `moon publish`。
-5. **从注册表验收。** 更新索引，核对版本、简介和包校验值。在没有 `moon.work` 的新模块中运行 `moon add Dieci-Faust/moon_netpol@0.2.0` 和 `moon tree --json`。确认直接与传递依赖均来自 registry。按 [README](README.md) 在 Wasm、JS 复验单空间输出 `true / false / 0` 和双空间输出 `true / false / 12`，并检查三类错误。记录实测结果及失败项，按授权处理 #2。
+5. **从注册表验收。** 更新索引，核对版本、简介和包校验值。在没有 `moon.work` 的新模块中运行 `moon add Dieci-Faust/moon_netpol@0.3.0` 和 `moon tree --json`。确认直接与传递依赖均来自 registry，主包为 0.5.0。按 [README](README.md) 在 Wasm、JS 复验单空间输出 `true / false / 0`、双空间输出 `true / false / 12`、三类错误和两种比较。历史复验单独使用 `moon add Dieci-Faust/moon_netpol@0.2.0`，主包为 0.3.0，无双版比较。

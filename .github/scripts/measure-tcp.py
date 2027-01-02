@@ -13,6 +13,7 @@ import ctypes
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -134,15 +135,17 @@ def build(work):
             if path.is_file() and (path.suffix == ".mbt" or path.name in {"moon.mod", "moon.pkg"}):
                 shutil.copyfile(path, dest / path.name)
     (work / "moon.work").write_text('members = ["./client", "./candidate"]\n', encoding="utf-8")
+    manifest = (candidate / "moon.mod").read_text(encoding="utf-8")
+    version, = re.findall(r'^version = "([^"]+)"', manifest, re.M)
     (client / "moon.mod").write_text(
         'name = "example/tcp_measure"\nversion = "0.1.0"\n'
-        f'import {{ "{LIB}@0.2.0", "moonbitlang/x@0.5.10", }}\n', encoding="utf-8",
+        f'import {{ "{LIB}@{version}", "moonbitlang/x@0.5.10", }}\n', encoding="utf-8",
     )
     (main / "moon.pkg").write_text(PKG, encoding="utf-8")
     (main / "main.mbt").write_text(PROGRAM, encoding="utf-8")
     shutil.copyfile(ROOT / "cmd/netpol/render.mbt", main / "render.mbt")
     tree = json.loads(subprocess.check_output(["moon", "tree", "--json"], cwd=client))
-    sources = [m["source"] for m in tree["modules"] if m["name"] == LIB]
+    sources = [m["source"] for m in tree["modules"] if m["name"] == LIB and m["version"] == version]
     if (tree["status"] != "success" or len(sources) != 1 or
             sources[0]["kind"] != "local" or not candidate.samefile(sources[0]["path"])):
         raise RuntimeError("Expected the local source copy")
